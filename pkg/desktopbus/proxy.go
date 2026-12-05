@@ -94,6 +94,7 @@ type connectionState struct {
 	helloSerial      uint32
 	bluetoothReplies map[uint32]string
 	serviceReplies   map[serviceReplyKey]struct{}
+	trayNames        map[string]bool
 }
 
 func Serve(ctx context.Context, options Options) error {
@@ -418,7 +419,9 @@ func (p *Proxy) intercept(ctx context.Context, client *serializedConn, state *co
 	if restrictedBusCallAllowed(destination, p.currentPortalSender(), path, interfaceName, member, message.Body, p.options.NetworkMonitor) {
 		return false
 	}
-	if policyBusCallAllowed(p.options.Policy, destination, path, interfaceName, member, message.Body) {
+	if policyBusCallAllowed(p.options.Policy, destination, path, interfaceName, member, message.Body) &&
+		(!p.options.Policy.AllowsOwn(types.StatusNotifierItemRule) ||
+			statusNotifierCallAllowed(state, destination, path, interfaceName, member, message.Body)) {
 		return false
 	}
 	if destination != "" && destination != "org.freedesktop.DBus" {
@@ -571,6 +574,41 @@ func portalSettingsCallAllowed(member string, body []any) bool {
 func (p *Proxy) portalDestination(destination string) bool {
 	owner := p.currentPortalSender()
 	return destination == portalDestination || owner != "" && destination == owner
+}
+
+func statusNotifierCallAllowed(state *connectionState, destination string, path dbus.ObjectPath, interfaceName, member string, body []any) bool {
+	if destination == "org.freedesktop.DBus" && interfaceName == destination && path == "/org/freedesktop/DBus" && member == "RequestName" && len(body) == 2 {
+		name, _ := body[0].(string)
+		if types.IsStatusNotifierItemName(name) {
+			flags, ok := body[1].(uint32)
+			return ok && flags&^uint32(dbus.NameFlagDoNotQueue) == 0
+		}
+	}
+	if destination != "org.kde.StatusNotifierWatcher" && destination != "org.freedesktop.StatusNotifierWatcher" || path != "/StatusNotifierWatcher" {
+		return true
+	}
+	if interfaceName == "org.freedesktop.DBus.Properties" && (member == "Get" || member == "GetAll") {
+		return len(body) > 0 && body[0] == destination
+	}
+	if member == "RegisterStatusNotifierItem" && interfaceName == destination {
+		if len(body) != 1 {
+			return false
+		}
+		name, ok := body[0].(string)
+		if !ok {
+			return false
+		}
+		if strings.HasPrefix(name, "/") {
+			return dbus.ObjectPath(name).IsValid()
+		}
+		if state == nil {
+			return false
+		}
+		state.mu.RLock()
+		defer state.mu.RUnlock()
+		return state.trayNames[name]
+	}
+	return true
 }
 
 func policyBusCallAllowed(policy types.DBusPolicy, destination string, path dbus.ObjectPath, interfaceName, member string, body []any) bool {
@@ -807,6 +845,28 @@ func (s *connectionState) observeClient(message *dbus.Message) {
 }
 
 func (s *connectionState) observeUpstream(message *dbus.Message) {
+	if message.Type == dbus.TypeSignal && len(message.Body) == 1 {
+		sender, _ := headerValue[string](message, dbus.FieldSender)
+		iface, _ := headerValue[string](message, dbus.FieldInterface)
+		path, _ := headerValue[dbus.ObjectPath](message, dbus.FieldPath)
+		member, _ := headerValue[string](message, dbus.FieldMember)
+		name, _ := message.Body[0].(string)
+		if sender == "org.freedesktop.DBus" && iface == sender && path == "/org/freedesktop/DBus" &&
+			types.IsStatusNotifierItemName(name) {
+			s.mu.Lock()
+			switch member {
+			case "NameAcquired":
+				if s.trayNames == nil {
+					s.trayNames = make(map[string]bool)
+				}
+				s.trayNames[name] = true
+			case "NameLost":
+				delete(s.trayNames, name)
+			}
+			s.mu.Unlock()
+		}
+		return
+	}
 	if message.Type != dbus.TypeMethodReply || len(message.Body) != 1 {
 		return
 	}

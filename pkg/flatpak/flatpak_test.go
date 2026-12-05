@@ -404,3 +404,27 @@ func TestDesktopEntryGrantsStayPrivate(t *testing.T) {
 		})
 	}
 }
+
+func TestTranslationNarrowsStatusNotifierWatcherAccess(t *testing.T) {
+	const watcher = "org.kde.StatusNotifierWatcher"
+	translation := Translate(Metadata{SessionBus: map[string]string{
+		watcher: "talk", "org.kde.StatusNotifierWatcher.*": "talk",
+	}})
+	policy := translation.Override.SessionBus
+	if err := types.ValidateDBusPolicy(policy); err != nil {
+		t.Fatal(err)
+	}
+	if !policy.AllowsCall(watcher, "/StatusNotifierWatcher", watcher, "RegisterStatusNotifierItem") ||
+		!policy.AllowsCall(watcher, "/StatusNotifierWatcher", "org.freedesktop.DBus.Properties", "GetAll") {
+		t.Fatal("missing tray registration or watcher reads")
+	}
+	if !policy.AllowsOwn("org.kde.StatusNotifierItem-123-1") {
+		t.Fatal("application cannot own its tray item")
+	}
+	if policy.AllowsOwn(watcher) || policy.AllowsOwn("org.kde.StatusNotifierItem-other") ||
+		policy.AllowsCall(watcher, "/StatusNotifierWatcher", watcher, "RegisterStatusNotifierHost") ||
+		policy.AllowsCall(watcher, "/StatusNotifierWatcher", "org.freedesktop.DBus.Properties", "Set") ||
+		policy.AllowsTalkTo(watcher+".Other") {
+		t.Fatal("tray translation granted unrelated session-bus access")
+	}
+}

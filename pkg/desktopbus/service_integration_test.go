@@ -6,6 +6,7 @@ package desktopbus
 
 import (
 	"context"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"testing"
@@ -144,5 +145,115 @@ func TestServiceRepliesWithTwoBusCallers(t *testing.T) {
 	}
 	if !seen["first"] || !seen["second"] {
 		t.Fatalf("unexpected replies: %v", seen)
+	}
+}
+
+type statusNotifierWatcher struct {
+	registered chan string
+}
+
+func (w statusNotifierWatcher) RegisterStatusNotifierItem(name string) *dbus.Error {
+	w.registered <- name
+	return nil
+}
+
+func TestFlatpakTrayItemCanRegisterAndReceiveCalls(t *testing.T) {
+	if _, err := exec.LookPath("dbus-daemon"); err != nil {
+		t.Skip("dbus-daemon is not installed")
+	}
+	directory, err := os.MkdirTemp("", "sni-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(directory) })
+	busPath := filepath.Join(directory, "bus.sock")
+	address := "unix:path=" + busPath
+	daemon := exec.Command("dbus-daemon", "--session", "--nofork", "--nopidfile", "--address="+address)
+	if err := daemon.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = daemon.Process.Kill(); _ = daemon.Wait() })
+	waitForPath(t, busPath)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	host, err := dbus.Connect(address, dbus.WithContext(ctx))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer host.Close()
+
+	const watcherName = "org.kde.StatusNotifierWatcher"
+	const watcherPath = "/StatusNotifierWatcher"
+	watcher := statusNotifierWatcher{registered: make(chan string, 2)}
+	if err := host.Export(watcher, watcherPath, watcherName); err != nil {
+		t.Fatal(err)
+	}
+	if reply, err := host.RequestName(watcherName, dbus.NameFlagDoNotQueue); err != nil || reply != dbus.RequestNameReplyPrimaryOwner {
+		t.Fatalf("watcher name: %v %v", reply, err)
+	}
+
+	proxyPath := filepath.Join(directory, "proxy.sock")
+	go func() {
+		_ = Serve(ctx, Options{SocketPath: proxyPath, UpstreamAddress: address, Policy: types.DBusPolicy{
+			Own: []string{types.StatusNotifierItemRule},
+			Talk: []types.DBusCallGrant{{
+				Name: watcherName, Path: watcherPath, Interface: watcherName, Members: []string{"RegisterStatusNotifierItem"},
+			}},
+		}})
+	}()
+	waitForPath(t, proxyPath)
+	item, err := dbus.Connect("unix:path="+proxyPath, dbus.WithContext(ctx))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer item.Close()
+	register := func(name string) error {
+		return item.Object(watcherName, watcherPath).CallWithContext(ctx, watcherName+".RegisterStatusNotifierItem", 0, name).Err
+	}
+	const itemName = "org.kde.StatusNotifierItem-123-1"
+	if err := register(itemName); err == nil {
+		t.Fatal("registration accepted an unowned item")
+	}
+	if _, err := item.RequestName(watcherName, dbus.NameFlagDoNotQueue); err == nil {
+		t.Fatal("tray client could request the watcher name")
+	}
+	if _, err := item.RequestName(itemName, dbus.NameFlagReplaceExisting); err == nil {
+		t.Fatal("tray client may replace another item's owner")
+	}
+	signals := make(chan *dbus.Signal, 8)
+	item.Signal(signals)
+	if reply, err := item.RequestName(itemName, dbus.NameFlagDoNotQueue); err != nil || reply != dbus.RequestNameReplyPrimaryOwner {
+		t.Fatalf("item name: %v %v", reply, err)
+	}
+	for signal := nextSignal(t, signals, "org.freedesktop.DBus.NameAcquired"); signal.Body[0] != itemName; {
+		signal = nextSignal(t, signals, "org.freedesktop.DBus.NameAcquired")
+	}
+	if err := register(itemName); err != nil {
+		t.Fatal(err)
+	}
+	if name := <-watcher.registered; name != itemName {
+		t.Fatalf("watcher registered %q", name)
+	}
+
+	handler := &echoService{calls: make(chan serviceCall, 1), reply: make(chan struct{})}
+	close(handler.reply)
+	if err := item.Export(handler, "/StatusNotifierItem", "org.kde.StatusNotifierItem"); err != nil {
+		t.Fatal(err)
+	}
+	var value string
+	if err := host.Object(itemName, "/StatusNotifierItem").CallWithContext(ctx, "org.kde.StatusNotifierItem.Echo", 0, "tray").Store(&value); err != nil || value != "tray" {
+		t.Fatalf("callback through tray item: %q %v", value, err)
+	}
+	if _, err := item.ReleaseName(itemName); err != nil {
+		t.Fatal(err)
+	}
+	for signal := nextSignal(t, signals, "org.freedesktop.DBus.NameLost"); signal.Body[0] != itemName; {
+		signal = nextSignal(t, signals, "org.freedesktop.DBus.NameLost")
+	}
+	if err := register(itemName); err == nil {
+		t.Fatal("registration accepted a released name")
+	}
+	if err := item.Object(watcherName, watcherPath).CallWithContext(ctx, watcherName+".RegisterStatusNotifierHost", 0, itemName).Err; err == nil {
+		t.Fatal("item can register a tray host")
 	}
 }

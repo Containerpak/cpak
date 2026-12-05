@@ -12,11 +12,14 @@ import (
 	"strings"
 )
 
+const StatusNotifierItemRule = "org.kde.StatusNotifierItem-*"
+
 var (
-	dbusNamePattern      = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_-]*(?:\.[A-Za-z_][A-Za-z0-9_-]*)+$`)
-	dbusInterfacePattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)+$`)
-	dbusMemberPattern    = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
-	dbusPathPattern      = regexp.MustCompile(`^/(?:[A-Za-z0-9_]+(?:/[A-Za-z0-9_]+)*)?$`)
+	statusNotifierItemName = regexp.MustCompile(`^org\.kde\.StatusNotifierItem-[0-9]+-[0-9]+$`)
+	dbusNamePattern        = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_-]*(?:\.[A-Za-z_][A-Za-z0-9_-]*)+$`)
+	dbusInterfacePattern   = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)+$`)
+	dbusMemberPattern      = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+	dbusPathPattern        = regexp.MustCompile(`^/(?:[A-Za-z0-9_]+(?:/[A-Za-z0-9_]+)*)?$`)
 )
 
 type DBusPolicy struct {
@@ -87,7 +90,7 @@ func validDBusName(name string) bool {
 }
 
 func validDBusOwnRule(rule string) bool {
-	if validDBusName(rule) {
+	if rule == StatusNotifierItemRule || validDBusName(rule) {
 		return true
 	}
 	namespace, wildcard := strings.CutSuffix(rule, ".*")
@@ -139,8 +142,15 @@ func dbusOwnRuleAllows(rule, name string) bool {
 	if rule == name {
 		return true
 	}
+	if rule == StatusNotifierItemRule {
+		return IsStatusNotifierItemName(name)
+	}
 	namespace, wildcard := strings.CutSuffix(rule, ".*")
 	return wildcard && strings.HasPrefix(name, namespace+".")
+}
+
+func IsStatusNotifierItemName(name string) bool {
+	return len(name) <= 255 && statusNotifierItemName.MatchString(name)
 }
 
 func DBusPolicyRestricts(current, candidate DBusPolicy) bool {

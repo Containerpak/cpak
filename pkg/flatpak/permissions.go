@@ -352,6 +352,17 @@ func (t *translator) sessionBus(policy map[string]string) {
 			t.add(request, Granted, "delivered as a cpak "+permission+" host action")
 			continue
 		}
+		if access == "talk" && (name == "org.kde.StatusNotifierWatcher" || name == "org.freedesktop.StatusNotifierWatcher") {
+			t.override.SessionBus.Talk = append(t.override.SessionBus.Talk,
+				types.DBusCallGrant{Name: name, Path: "/StatusNotifierWatcher", Interface: name, Members: []string{"RegisterStatusNotifierItem"}},
+				types.DBusCallGrant{Name: name, Path: "/StatusNotifierWatcher", Interface: "org.freedesktop.DBus.Properties", Members: []string{"Get", "GetAll"}},
+			)
+			if !t.override.SessionBus.AllowsOwn(types.StatusNotifierItemRule) {
+				t.override.SessionBus.Own = append(t.override.SessionBus.Own, types.StatusNotifierItemRule)
+			}
+			t.add(request, Narrowed, "only StatusNotifier item registration and watcher reads are allowed")
+			continue
+		}
 		if access == "own" {
 			candidate := append(append([]string{}, t.override.SessionBus.Own...), name)
 			if types.ValidateDBusPolicy(types.DBusPolicy{Own: candidate}) == nil && ownable(name) {
