@@ -5,7 +5,7 @@
 
   outputs = { self, nixpkgs }:
     let
-      version = "2.14.21";
+      version = "2.14.22";
       vendorHash = "sha256-lxRSKn7Edlw/lyHDJhkSMdSZsUxqwXIW8jwa/CIqWgM=";
       buildGoModuleFor = pkgs: pkgs.buildGo126Module.override {
         go = pkgs.go_1_26.overrideAttrs (final: previous: {
