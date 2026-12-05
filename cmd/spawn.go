@@ -2124,6 +2124,7 @@ func (c *SpawnCmd) handleRuntimeConnection(connection *net.UnixConn, baseEnv []s
 	}
 
 	command := runtimeLaunchCommand(c.launchArguments(request.Args, grants), append(append([]string{}, baseEnv...), request.Env...))
+	command.Dir = request.Directory
 	output := runtimeOutputWriter{writer: writer}
 	var input io.WriteCloser
 	var terminal *os.File
