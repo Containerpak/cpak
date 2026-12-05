@@ -128,24 +128,6 @@ func TestLayerStateRootFollowsTheStoredTree(t *testing.T) {
 	}
 }
 
-// A binding is only worth as much as the check that preceded it, so a layer
-// rebuilt from ranges, which is never hashed back to the digest it would be
-// stored under, is refused before it reaches the store.
-// A chunked pull rebuilds the layer from ranges and never reads the blob its
-// digest names, so it cannot produce a binding for that digest. The pull is
-// still allowed, because partial transfer is the reason it exists, and the gap
-// shows up later as a layer the gate cannot describe.
-func TestChunkedLayerCarriesNoBinding(t *testing.T) {
-	cp := newTestCpak(t)
-	bindings, err := cp.layerBindings()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, found, lookupErr := bindings.Lookup(boundLayer); lookupErr != nil || found {
-		t.Fatalf("a layer that was never pulled is already bound: found=%v err=%v", found, lookupErr)
-	}
-}
-
 func TestDownloadLayerBindsTheLayerItVerified(t *testing.T) {
 	content := testLayer(t, mediaOCILayerGzip, []testLayerEntry{
 		{name: "usr/share/value", typeflag: tar.TypeReg, mode: 0644, content: []byte("downloaded")},

@@ -17,6 +17,7 @@ import (
 	"strings"
 
 	fvsrepo "github.com/fvs-lab/fvs2/repo"
+	"github.com/mirkobrombin/cpak/pkg/integrity"
 	"github.com/mirkobrombin/cpak/pkg/logger"
 	"github.com/mirkobrombin/cpak/pkg/oci"
 	"github.com/mirkobrombin/cpak/pkg/tools"
@@ -96,7 +97,7 @@ func (c *Cpak) pullLocaleLayer(reference string, prefixes []string) (string, err
 		return "", fmt.Errorf("locale image %s has an invalid layer size of %d bytes", reference, layer.Size)
 	}
 
-	digest := localeLayerDigest(layer.Digest, prefixes)
+	digest := integrity.LocalLayerPrefix + localeLayerDigest(layer.Digest, prefixes)
 	available, err := c.layerAvailable(digest)
 	if err != nil || available {
 		return digest, err

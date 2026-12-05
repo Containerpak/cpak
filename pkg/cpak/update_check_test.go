@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/mirkobrombin/cpak/pkg/gvariant"
+	"github.com/mirkobrombin/cpak/pkg/integrity"
 	"github.com/mirkobrombin/cpak/pkg/ostree/ostreetest"
 	"github.com/mirkobrombin/cpak/pkg/types"
 )
@@ -70,6 +71,64 @@ func TestCheckReportsANewFlatpakBuildWithoutApplyingIt(t *testing.T) {
 	}
 }
 
+func TestCheckReportsFlatpakTrayPolicyRefresh(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_DATA_DIRS", t.TempDir())
+	c := flatpakTestCpak(t)
+	c.SetStoragePreparationHandler(func(func() error) error { return nil })
+	repo := localRemote(t, c)
+	request := FlatpakRequest{ID: "org.example.App", Remote: "local", Arch: "x86_64"}
+	plan, err := c.ResolveFlatpak(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const watcher = "org.kde.StatusNotifierWatcher"
+	metadata := plan.App.Commit.String("xa.metadata") + watcher + "=talk\n"
+	repo.Commit("app/org.example.App/x86_64/stable", map[string]ostreetest.File{
+		"files/bin/example": {Content: []byte("#!/bin/sh\n"), Mode: 0o755},
+	}, map[string]gvariant.Variant{"xa.metadata": {Signature: "s", Value: metadata}})
+
+	previousPolicy := plan.Translation.Override.SessionBus
+	plan, err = c.ResolveFlatpak(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = c.InstallFlatpak(plan); err != nil {
+		t.Fatal(err)
+	}
+	installed, err := c.InstalledFlatpak(plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacy := installed
+	legacy.ParsedOverride.SessionBus = previousPolicy
+	if err := c.replaceApplication(installed, legacy); err != nil {
+		t.Fatal(err)
+	}
+	if status := checkStatus(t, c, plan.Origin); status != types.UpdateStatusAvailable {
+		t.Fatalf("the old tray policy was reported %s", status)
+	}
+	results, err := c.UpdateWithOptions(plan.Origin, UpdateOptions{
+		ConfirmPermissions: func(updates []types.UpdateResult) bool {
+			return len(updates) == 1 && len(updates[0].PermissionAdditions) > 0
+		},
+	})
+	if err != nil || len(results) != 1 || results[0].Status != types.UpdateStatusUpdated {
+		t.Fatalf("the tray policy was not refreshed: results=%v err=%v", results, err)
+	}
+	refreshed, err := c.InstalledFlatpak(plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if refreshed.Flatpak.Commit != legacy.Flatpak.Commit ||
+		!refreshed.ParsedOverride.SessionBus.AllowsCall(watcher, "/StatusNotifierWatcher", watcher, "RegisterStatusNotifierItem") {
+		t.Fatal("the old commit was not retained with its new tray grant")
+	}
+	if status := checkStatus(t, c, plan.Origin); status != types.UpdateStatusUpToDate {
+		t.Fatalf("the refreshed installation was reported %s", status)
+	}
+}
+
 func TestCheckNeverPullsAGitPackage(t *testing.T) {
 	cases := []struct {
 		name    string
@@ -94,6 +153,20 @@ func TestCheckNeverPullsAGitPackage(t *testing.T) {
 			name: "same digest",
 			app:  types.Application{Branch: "main", Version: "main", Image: "ghcr.io/user/demo@sha256:" + strings.Repeat("a", 64)},
 			stub: &updateStub{manifest: &types.CpakManifest{Name: "demo", Description: "demo application", Image: "ghcr.io/user/demo@sha256:" + strings.Repeat("a", 64), Binaries: []string{"/usr/bin/demo"}}},
+			want: types.UpdateStatusUpToDate,
+		},
+		{
+			name: "same release with legacy layers",
+			app: types.Application{Release: "v1", Version: "v1", Image: "ghcr.io/user/demo:latest",
+				ParsedLayers: []string{strings.Repeat("a", 64)}},
+			stub: &updateStub{manifest: newTestManifest(), latest: "v1"},
+			want: types.UpdateStatusAvailable,
+		},
+		{
+			name: "same release with verified layers",
+			app: types.Application{Release: "v1", Version: "v1", Image: "ghcr.io/user/demo:latest",
+				ParsedLayers: []string{integrity.VerifiedOCILayerPrefix + strings.Repeat("a", 64)}},
+			stub: &updateStub{manifest: newTestManifest(), latest: "v1"},
 			want: types.UpdateStatusUpToDate,
 		},
 		{

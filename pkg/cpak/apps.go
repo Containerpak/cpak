@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mirkobrombin/cpak/pkg/integrity"
 	"github.com/mirkobrombin/cpak/pkg/logger"
 	"github.com/mirkobrombin/cpak/pkg/types"
 )
@@ -220,7 +221,9 @@ func (c *Cpak) preflightUpdate(app types.Application, deps updateDeps) (result t
 			}
 			return failedUpdate(result, err)
 		}
-		if latest == app.Release {
+		// Refresh existing OCI releases once even if the package version
+		// is unchanged, so their layers move to the verified cache.
+		if latest == app.Release && !usesLegacyOCILayers(app) {
 			result.Status = types.UpdateStatusUpToDate
 			return result
 		}
@@ -250,6 +253,19 @@ func (c *Cpak) preflightUpdate(app types.Application, deps updateDeps) (result t
 	result.PermissionChanges = append(result.PermissionChanges, sessionChanges...)
 	result.PermissionAdditions = append(result.PermissionAdditions, sessionAdditions...)
 	return result
+}
+
+func usesLegacyOCILayers(app types.Application) bool {
+	return app.Image != "" && usesLegacyLayers(app)
+}
+
+func usesLegacyLayers(app types.Application) bool {
+	for _, layer := range app.ParsedLayers {
+		if !strings.HasPrefix(layer, integrity.VerifiedOCILayerPrefix) && !strings.HasPrefix(layer, integrity.LocalLayerPrefix) {
+			return true
+		}
+	}
+	return false
 }
 
 // updateApplication updates a single installed application, restoring the

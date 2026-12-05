@@ -51,7 +51,7 @@ func flatpakExtraLayerDigest(source *types.FlatpakSource) string {
 	for _, file := range source.ExtraData {
 		fmt.Fprintf(hash, "%s\n%s\n%d\n", file.Name, file.Checksum, file.Size)
 	}
-	return hex.EncodeToString(hash.Sum(nil))
+	return integrity.LocalLayerPrefix + hex.EncodeToString(hash.Sum(nil))
 }
 
 func (c *Cpak) downloadExtraData(ref string, file types.FlatpakExtraData, directory string, done, total int) error {

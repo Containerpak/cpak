@@ -311,9 +311,6 @@ func TestLayerLookupDoesNotMigrateLegacyLayers(t *testing.T) {
 	if err != nil || !available {
 		t.Fatalf("available = %v, err = %v", available, err)
 	}
-	if _, err := cp.fvsContentIndex(); err != nil {
-		t.Fatal(err)
-	}
 	if _, err := os.Stat(legacy); err != nil {
 		t.Fatalf("lookup changed the legacy layer: %v", err)
 	}

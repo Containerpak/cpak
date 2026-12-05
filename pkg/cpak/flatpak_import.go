@@ -104,7 +104,7 @@ func filesRelative(name string) (string, bool) {
 func flatpakLayerDigest(ref string, commit ostree.Checksum, placement flatpakPlacement) string {
 	hash := sha256.New()
 	fmt.Fprintf(hash, "cpak.flatpak.layer.v%d\n%s\n%s\n%s\n", integrity.ABIVersion, ref, commit, placement.id)
-	return hex.EncodeToString(hash.Sum(nil))
+	return integrity.LocalLayerPrefix + hex.EncodeToString(hash.Sum(nil))
 }
 
 // flatpakObjectIndexPath is where the import of a layer records which OSTree

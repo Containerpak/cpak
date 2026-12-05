@@ -20,6 +20,13 @@ import (
 // anything larger than this was not written by us.
 const bindingLimit = 4096
 
+// VerifiedOCILayerPrefix separates full-blob OCI snapshots from older cache
+// entries and locally generated layers.
+const VerifiedOCILayerPrefix = "oci-verified-"
+
+// LocalLayerPrefix separates layers built by cpak from the old OCI cache.
+const LocalLayerPrefix = "cpak-layer-"
+
 var (
 	errInvalidLayerDigest = errors.New("integrity: layer digest is not a sha256 reference")
 	errBindingConflict    = errors.New("integrity: layer is already bound to another state")
@@ -155,18 +162,23 @@ func writeStaged(file *os.File, data []byte) error {
 	return file.Close()
 }
 
-// path is built from the canonical digest alone, which is sixty-four
-// hexadecimal characters, so no reference a caller supplies can name a file
-// outside the directory.
+// path uses a SHA-256 digest and an optional fixed prefix, which cannot
+// name a file outside the bindings directory.
 func (b *DirectoryBindings) path(digest string) string {
 	return filepath.Join(b.directory, digest+".json")
 }
 
-// canonicalLayerDigest reduces a layer reference to its bare hexadecimal form.
-// The prefixed and the bare spelling reach the same record, so one layer is
-// never bound twice under two names for the same digest.
+// canonicalLayerDigest strips the SHA-256 algorithm label. The verified
+// namespace stays part of the key so it cannot reuse a legacy binding.
 func canonicalLayerDigest(reference string) (string, error) {
-	digest := strings.TrimPrefix(reference, "sha256:")
+	key := strings.TrimPrefix(reference, "sha256:")
+	digest := key
+	switch {
+	case strings.HasPrefix(key, VerifiedOCILayerPrefix):
+		digest = strings.TrimPrefix(key, VerifiedOCILayerPrefix)
+	case strings.HasPrefix(key, LocalLayerPrefix):
+		digest = strings.TrimPrefix(key, LocalLayerPrefix)
+	}
 	if len(digest) != 64 {
 		return "", fmt.Errorf("%w: %q", errInvalidLayerDigest, reference)
 	}
@@ -175,5 +187,5 @@ func canonicalLayerDigest(reference string) (string, error) {
 			return "", fmt.Errorf("%w: %q", errInvalidLayerDigest, reference)
 		}
 	}
-	return digest, nil
+	return key, nil
 }

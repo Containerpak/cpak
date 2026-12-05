@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	fvsrepo "github.com/fvs-lab/fvs2/repo"
+	"github.com/mirkobrombin/cpak/pkg/integrity"
 	"github.com/mirkobrombin/cpak/pkg/logger"
 	"github.com/mirkobrombin/cpak/pkg/types"
 )
@@ -48,7 +49,7 @@ func (c *Cpak) BuildRuntimeLayers(baseLayers []string, sources []types.RuntimeSo
 		return layers, nil
 	}
 
-	digest := RuntimeLayerDigest(baseLayers, sources)
+	digest := integrity.LocalLayerPrefix + RuntimeLayerDigest(baseLayers, sources)
 	if available, err := c.ensureFVSLayer(digest); err != nil {
 		return nil, err
 	} else if available {

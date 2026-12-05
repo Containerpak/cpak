@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	fvsrepo "github.com/fvs-lab/fvs2/repo"
+	"github.com/mirkobrombin/cpak/pkg/integrity"
 	"github.com/mirkobrombin/cpak/pkg/logger"
 	"github.com/mirkobrombin/cpak/pkg/oci"
 	"github.com/mirkobrombin/cpak/pkg/registryauth"
@@ -59,24 +60,32 @@ func (c *Cpak) pull(image string, cpakImageId string, origin string) (layers []s
 // downloaded and unpacked.
 func (c *Cpak) unpackImageLayers(digest string, client *oci.Client, ref oci.Reference, layerObjs []oci.Descriptor) (layers []string, err error) {
 	for _, layer := range layerObjs {
-		layerDigest := strings.TrimPrefix(layer.Digest, "sha256:")
-
-		available, err := c.layerAvailable(layerDigest)
+		// Old cache entries could be written without verifying the OCI blob.
+		layerID := integrity.VerifiedOCILayerPrefix + strings.TrimPrefix(layer.Digest, "sha256:")
+		available, err := c.fvsLayerAvailable(layerID)
 		if err != nil {
 			return layers, err
 		}
 		if available {
-			logger.Printf("Layer %s already present in the store, skipping..", layerDigest)
-			layers = append(layers, layerDigest)
-			continue
-		}
-
-		err = c.downloadLayer(client, ref, layer, layerDigest)
-		if err != nil {
+			bindings, err := c.layerBindings()
+			if err != nil {
+				return layers, err
+			}
+			if _, found, err := bindings.Lookup(layerID); err != nil {
+				return layers, err
+			} else if !found {
+				// A pull may have stopped between publishing the verified
+				// snapshot and recording its binding.
+				if err = c.recordLayerBinding(layerID); err != nil {
+					return layers, err
+				}
+			}
+			logger.Printf("Layer %s already present in the store, skipping..", layerID)
+		} else if err = c.downloadLayer(client, ref, layer, layerID); err != nil {
 			return layers, err
 		}
 
-		layers = append(layers, layerDigest)
+		layers = append(layers, layerID)
 	}
 
 	return
@@ -129,13 +138,8 @@ func (c *Cpak) GetAvailableLayers() (layers []string, err error) {
 // 	return
 // }
 
-func (c *Cpak) downloadLayer(client *oci.Client, ref oci.Reference, layer oci.Descriptor, digest string) (err error) {
-	if supported, partialErr := c.downloadChunkedLayer(client, ref, layer, digest); supported {
-		if partialErr == nil {
-			return nil
-		}
-		logger.Printf("Partial layer pull unavailable for %s, downloading the complete layer: %v", digest[:min(12, len(digest))], partialErr)
-	}
+func (c *Cpak) downloadLayer(client *oci.Client, ref oci.Reference, layer oci.Descriptor, layerID string) (err error) {
+	digest := strings.TrimPrefix(layer.Digest, "sha256:")
 	layerContent, err := client.ResumableBlob(c.Ctx, ref, layer)
 	if err != nil {
 		return
@@ -163,7 +167,7 @@ func (c *Cpak) downloadLayer(client *oci.Client, ref oci.Reference, layer oci.De
 		progressbar.OptionFullWidth(),
 	)
 	hash := sha256.New()
-	layerInStoreDir, writer, err := c.beginFVSLayerSnapshot(digest, fvsrepo.SnapshotOptions{
+	layerInStoreDir, writer, err := c.beginFVSLayerSnapshot(layerID, fvsrepo.SnapshotOptions{
 		Message:       "pull " + digest,
 		ComputeSHA256: true,
 	})
@@ -181,6 +185,11 @@ func (c *Cpak) downloadLayer(client *oci.Client, ref oci.Reference, layer oci.De
 	limited := &io.LimitedReader{R: layerContent, N: layer.Size}
 	stream := io.TeeReader(limited, io.MultiWriter(hash, bar))
 	extractErr := unpackLayer(c.Ctx, stream, layer.MediaType, writer)
+	if extractErr == nil {
+		if _, err = io.Copy(io.Discard, stream); err != nil {
+			return err
+		}
+	}
 	received := layer.Size - limited.N
 	if limited.N != 0 {
 		return fmt.Errorf("layer size mismatch for %s: expected %d, received %d", digest, layer.Size, received)
@@ -202,13 +211,13 @@ func (c *Cpak) downloadLayer(client *oci.Client, ref oci.Reference, layer oci.De
 		return err
 	}
 	committed = true
-	if err = publishFVSLayer(layerInStoreDir, c.fvsLayerPath(digest)); err != nil {
+	if err = publishFVSLayer(layerInStoreDir, c.fvsLayerPath(layerID)); err != nil {
 		return
 	}
 	// The layer has just been proven to be the one the registry named, and the
 	// state it produced is on disk. That instant is the only one in which the
 	// two can be tied together.
-	if err = c.recordLayerBinding(digest); err != nil {
+	if err = c.recordLayerBinding(layerID); err != nil {
 		return
 	}
 

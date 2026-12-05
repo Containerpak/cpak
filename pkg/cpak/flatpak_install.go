@@ -710,7 +710,7 @@ func (c *Cpak) buildFlatpakCompatLayer(plan *FlatpakPlan, runtime types.Applicat
 		entry := entries[name]
 		fmt.Fprintf(hash, "%s\x00%s\x00%o\x00%s\x00%x\n", name, entry.kind, entry.mode, entry.link, sha256.Sum256(entry.content))
 	}
-	digest := hex.EncodeToString(hash.Sum(nil))
+	digest := integrity.LocalLayerPrefix + hex.EncodeToString(hash.Sum(nil))
 	if available, err := c.ensureFVSLayer(digest); err != nil {
 		return "", err
 	} else if available {

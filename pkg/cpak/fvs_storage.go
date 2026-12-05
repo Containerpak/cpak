@@ -113,40 +113,6 @@ func (c *Cpak) storedLayerAvailable(digest string) (bool, error) {
 	return info.IsDir(), nil
 }
 
-func (c *Cpak) fvsContentIndex() (map[string]fvsrepo.FileEntry, error) {
-	index := make(map[string]fvsrepo.FileEntry)
-	entries, err := os.ReadDir(c.fvsLayersPath())
-	if os.IsNotExist(err) {
-		return index, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	for _, entry := range entries {
-		if !entry.IsDir() || strings.Contains(entry.Name(), ".partial") {
-			continue
-		}
-		repository := c.fvsLayerPath(entry.Name())
-		states, err := fvsrepo.States(repository)
-		if err != nil || len(states) == 0 {
-			if errors.Is(err, fvsrepo.ErrNotInitialized) {
-				continue
-			}
-			return nil, err
-		}
-		files, err := fvsrepo.StateFiles(repository, states[0].ID)
-		if err != nil {
-			return nil, err
-		}
-		for _, file := range files {
-			if file.ContentDigest != "" && (file.Kind == "" || file.Kind == string(fvsrepo.EntryFile)) {
-				index[file.ContentDigest] = file
-			}
-		}
-	}
-	return index, nil
-}
-
 func (c *Cpak) fvsRepositories() ([]string, error) {
 	entries, err := os.ReadDir(c.fvsLayersPath())
 	if os.IsNotExist(err) {

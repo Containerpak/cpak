@@ -9,9 +9,11 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	fvsrepo "github.com/fvs-lab/fvs2/repo"
+	"github.com/mirkobrombin/cpak/pkg/integrity"
 	"github.com/mirkobrombin/cpak/pkg/oci"
 )
 
@@ -36,20 +38,85 @@ func TestLayerAvailableRequiresExactDirectory(t *testing.T) {
 	}
 }
 
-func TestUnpackImageLayersReturnsExistingLayers(t *testing.T) {
+func TestPullRefreshesLegacyLayerAndReusesVerifiedLayer(t *testing.T) {
 	c := newTestCpak(t)
-	layerID := "273e8f13c6afc8e63c46855824472f90b15bf43e14e84becbf5a114421b94008"
-	layer := oci.Descriptor{Digest: "sha256:" + layerID, Size: 14}
-	if err := os.MkdirAll(c.GetInStoreDir("layers", layerID), 0755); err != nil {
-		t.Fatal(err)
+	content := testLayer(t, mediaOCILayerZstd, []testLayerEntry{
+		{name: "usr/share/value", mode: 0644, content: []byte("registry")},
+	})
+	digest := fmt.Sprintf("%x", sha256.Sum256(content))
+	layer := oci.Descriptor{
+		Digest:    "sha256:" + digest,
+		Size:      int64(len(content)),
+		MediaType: mediaOCILayerZstd,
+		Annotations: map[string]string{
+			"io.github.containers.zstd-chunked.manifest-position": "0:1:1:1",
+			"io.github.containers.zstd-chunked.manifest-checksum": "sha256:" + digest,
+		},
 	}
-
-	layers, err := c.unpackImageLayers("test", nil, oci.Reference{}, []oci.Descriptor{layer})
+	seedFVSLayerFile(t, c, digest, "usr/share/value", []byte("legacy"))
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		requests.Add(1)
+		if request.Header.Get("Range") != "" {
+			t.Error("pull requested a partial blob")
+		}
+		_, _ = writer.Write(content)
+	}))
+	defer server.Close()
+	ref, err := oci.ParseReference(strings.TrimPrefix(server.URL, "http://") + "/example/app")
 	if err != nil {
 		t.Fatal(err)
 	}
+	client := &oci.Client{HTTP: server.Client()}
+	layers, err := c.unpackImageLayers("test", client, ref, []oci.Descriptor{layer})
+	if err != nil {
+		t.Fatal(err)
+	}
+	layerID := integrity.VerifiedOCILayerPrefix + digest
 	if len(layers) != 1 || layers[0] != layerID {
-		t.Fatalf("existing layer missing from result: %v", layers)
+		t.Fatalf("pull did not return the verified layer: %v", layers)
+	}
+	if got := readFVSLayerFile(t, c, layerID, "usr/share/value"); string(got) != "registry" {
+		t.Fatalf("verified layer contains %q", got)
+	}
+	if got := readFVSLayerFile(t, c, digest, "usr/share/value"); string(got) != "legacy" {
+		t.Fatalf("existing installed layer changed to %q", got)
+	}
+	layers, err = c.unpackImageLayers("test", client, ref, []oci.Descriptor{layer})
+	if err != nil || len(layers) != 1 || layers[0] != layerID || requests.Load() != 1 {
+		t.Fatalf("verified layer was not reused: layers=%v requests=%d err=%v", layers, requests.Load(), err)
+	}
+}
+
+func TestDownloadLayerDoesNotPublishOnDigestMismatch(t *testing.T) {
+	c := newTestCpak(t)
+	content := testLayer(t, mediaOCILayerGzip, []testLayerEntry{
+		{name: "value", mode: 0644, content: []byte("registry")},
+	})
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		_, _ = writer.Write(content)
+	}))
+	defer server.Close()
+	ref, err := oci.ParseReference(strings.TrimPrefix(server.URL, "http://") + "/example/app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest := strings.Repeat("a", 64)
+	layer := oci.Descriptor{Digest: "sha256:" + digest, Size: int64(len(content)), MediaType: mediaOCILayerGzip}
+	if _, err = c.unpackImageLayers("test", &oci.Client{HTTP: server.Client()}, ref, []oci.Descriptor{layer}); err == nil ||
+		!strings.Contains(err.Error(), "layer digest mismatch") {
+		t.Fatalf("expected a layer digest mismatch, got %v", err)
+	}
+	layerID := integrity.VerifiedOCILayerPrefix + digest
+	if available, err := c.fvsLayerAvailable(layerID); err != nil || available {
+		t.Fatalf("unverified layer is available: %v, %v", available, err)
+	}
+	bindings, err := c.layerBindings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, found, err := bindings.Lookup(layerID); err != nil || found {
+		t.Fatalf("unverified layer has a binding: %v, %v", found, err)
 	}
 }
 

@@ -20,6 +20,7 @@ import (
 	fvsrepo "github.com/fvs-lab/fvs2/repo"
 	"github.com/mirkobrombin/cpak/pkg/flatpak"
 	"github.com/mirkobrombin/cpak/pkg/gvariant"
+	"github.com/mirkobrombin/cpak/pkg/integrity"
 	"github.com/mirkobrombin/cpak/pkg/ostree"
 	"github.com/mirkobrombin/cpak/pkg/ostree/ostreetest"
 	"github.com/mirkobrombin/cpak/pkg/storaged"
@@ -142,9 +143,14 @@ func TestImportKeepsModesLinksAndPlacement(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := flatpakTestCpak(t)
+	legacyID := strings.TrimPrefix(flatpakLayerDigest(testRuntimeRef, commit.Checksum, flatpakRuntimePlacement()), integrity.LocalLayerPrefix)
+	seedFVSLayerFile(t, c, legacyID, "usr/bin/tool", []byte("legacy"))
 	digest, err := c.importFlatpakCommit(repository, testRuntimeRef, commit, flatpakRuntimePlacement())
 	if err != nil {
 		t.Fatal(err)
+	}
+	if digest == legacyID {
+		t.Fatal("the Flatpak import reused a legacy layer")
 	}
 	files := layerFiles(t, c, digest)
 	for name, mode := range map[string]uint32{

@@ -53,7 +53,7 @@ func (c *Cpak) checkUpdate(app types.Application, deps updateDeps) types.UpdateR
 	if result.Status != "" {
 		return result
 	}
-	if result.SourceType == "release" {
+	if result.SourceType == "release" || usesLegacyOCILayers(app) {
 		result.Status = types.UpdateStatusAvailable
 		return result
 	}
@@ -78,20 +78,24 @@ func (c *Cpak) checkUpdate(app types.Application, deps updateDeps) types.UpdateR
 }
 
 // checkFlatpakUpdate compares the commits an installation was made of with the
-// ones its remote publishes now, for the application, its runtime and the
-// extensions of both.
+// ones its remote publishes now, and checks whether those commits translate
+// to different permissions on this version of cpak.
 func (c *Cpak) checkFlatpakUpdate(app types.Application) types.UpdateResult {
 	result, plan := c.preflightFlatpakUpdate(app)
 	if plan == nil {
 		return result
 	}
 	result.Status = types.UpdateStatusUpToDate
+	if len(result.PermissionChanges) > 0 || usesLegacyLayers(app) {
+		result.Status = types.UpdateStatusAvailable
+		return result
+	}
 	if flatpakBuildChanged(app.Flatpak, plan.App, plan.AppExtensions) || app.Flatpak.Runtime != plan.Runtime.Ref.String() {
 		result.Status = types.UpdateStatusAvailable
 		return result
 	}
 	runtime, err := c.getStoredApplication(FlatpakOrigin(plan.Remote.Name, plan.Runtime.Ref.ID), plan.Runtime.Ref.Branch, plan.Runtime.Ref.Branch, "", "")
-	if err != nil || runtime.Flatpak == nil || flatpakBuildChanged(runtime.Flatpak, plan.Runtime, plan.RuntimeExtensions) {
+	if err != nil || runtime.Flatpak == nil || usesLegacyLayers(runtime) || flatpakBuildChanged(runtime.Flatpak, plan.Runtime, plan.RuntimeExtensions) {
 		result.Status = types.UpdateStatusAvailable
 	}
 	return result
