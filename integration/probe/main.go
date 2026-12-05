@@ -51,6 +51,13 @@ func main() {
 		}
 	case "network-disabled":
 		err = probeNetwork(argument(2), false)
+	case "working-directory":
+		var directory string
+		directory, err = syscall.Getwd()
+		if err == nil {
+			fmt.Printf("working-directory=%s\n", directory)
+			err = probeApplicationNamespace()
+		}
 	case "guest-environment":
 		err = probeGuestEnvironment()
 	case "seccomp":

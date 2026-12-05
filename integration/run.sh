@@ -145,6 +145,9 @@ write(
     desktop_entries=["/usr/share/applications/cpak-integration-browser.desktop"],
 )
 write("uri", "URI probe", override={"socketWayland": True, "openURI": True})
+write("working-directory", "Working directory probe", override={
+    "filesystem": [{"path": "home/cpak-working-directory", "access": "read-only"}],
+})
 write("session-bus", "Session bus probe", override={"sessionBus": {"own": ["org.example.CpakIntegration.*"]}})
 write("bluetooth", "Bluetooth probe", override={"network": True, "bluetooth": True})
 write("loopback", "Loopback probe", override={"network": True, "hostNetwork": True})
@@ -439,6 +442,27 @@ check_application_namespace "$manifest_host/integration/nested-sandbox"
 run_probe "$manifest_host/integration/nested-sandbox" nested-mount
 install "$manifest_host/integration/nested-sandbox-disabled"
 check_application_namespace "$manifest_host/integration/nested-sandbox-disabled"
+
+working_origin="$manifest_host/integration/working-directory"
+shared_directory="$HOME/cpak-working-directory"
+mkdir -p "$shared_directory/first" "$shared_directory/second"
+install "$working_origin"
+first=$(cd "$shared_directory/first" && run_command "$working_origin" working-directory)
+printf '%s\n' "$first" | grep -Fx "working-directory=$shared_directory/first"
+second=$("$cpak" run --working-directory "$shared_directory/second" "$working_origin" -- /usr/local/bin/cpak-integration-probe working-directory)
+printf '%s\n' "$second" | grep -Fx "working-directory=$shared_directory/second"
+first_namespace=$(printf '%s\n' "$first" | sed -n 's/^application-userns=//p')
+second_namespace=$(printf '%s\n' "$second" | sed -n 's/^application-userns=//p')
+if [ -z "$first_namespace" ] || [ "$first_namespace" != "$second_namespace" ]; then
+	echo "working-directory probe did not reuse the application namespace" >&2
+	exit 1
+fi
+if "$cpak" run --working-directory "$HOME" "$working_origin" -- /usr/local/bin/cpak-integration-probe working-directory >"$work/unshared-working-directory.log" 2>&1; then
+	echo "run accepted a directory outside the package grants" >&2
+	exit 1
+fi
+grep -F 'working directory is not shared with this application' "$work/unshared-working-directory.log"
+"$cpak" stop "$working_origin"
 run_probe "$manifest_host/integration/nested-sandbox-disabled" blocked-mount
 
 browser_origin="$manifest_host/integration/browser"
