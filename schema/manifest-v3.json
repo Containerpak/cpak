@@ -474,6 +474,13 @@
           "description": "Share the host network namespace including localhost",
           "default": false
         },
+        "networkDomains": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "description": "Only reach these domains and their subdomains; empty allows every destination"
+        },
         "process": {
           "type": "boolean",
           "description": "Share host process namespace",

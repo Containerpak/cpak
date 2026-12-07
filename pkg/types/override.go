@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+
+	"github.com/mirkobrombin/cpak/pkg/netpolicy"
 )
 
 type Override struct {
@@ -65,6 +67,7 @@ type Override struct {
 	Env            []string `json:"env,omitempty" jsonschema:"description=Additional environment variables,minItems=0" flag:"env,strings"`
 	Network        bool     `json:"network" jsonschema:"description=Allow network access,default=false" flag:"network,bool"`
 	HostNetwork    bool     `json:"hostNetwork,omitempty" jsonschema:"description=Share the host network namespace including localhost,default=false" flag:"hostNetwork,bool"`
+	NetworkDomains []string `json:"networkDomains,omitempty" jsonschema:"description=Only reach these domains and their subdomains; empty allows every destination" flag:"networkDomains,strings"`
 	Process        bool     `json:"process" jsonschema:"description=Share host process namespace,default=false" flag:"process,bool"`
 	UserNamespaces bool     `json:"userNamespaces" jsonschema:"description=Allow nested user namespaces and mount setup; disables Landlock for the application,default=false" flag:"userNamespaces,bool"`
 
@@ -170,6 +173,12 @@ func NewOverride() Override {
 func ValidateNetworkPermissions(override Override) error {
 	if override.HostNetwork && !override.Network {
 		return errors.New("hostNetwork requires network access")
+	}
+	if len(override.NetworkDomains) > 0 && override.HostNetwork {
+		return errors.New("networkDomains cannot limit the host network")
+	}
+	if _, err := netpolicy.NormalizeDomains(override.NetworkDomains); err != nil {
+		return err
 	}
 	return nil
 }

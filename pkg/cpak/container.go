@@ -28,6 +28,7 @@ import (
 	"github.com/mirkobrombin/cpak/pkg/filegrant"
 	"github.com/mirkobrombin/cpak/pkg/grantproto"
 	"github.com/mirkobrombin/cpak/pkg/logger"
+	"github.com/mirkobrombin/cpak/pkg/netpolicy"
 	"github.com/mirkobrombin/cpak/pkg/oci"
 	"github.com/mirkobrombin/cpak/pkg/runtimeproto"
 	"github.com/mirkobrombin/cpak/pkg/systembroker"
@@ -656,7 +657,12 @@ func (c *Cpak) startContainer(container types.Container, app types.Application, 
 	if applicationPtraceAllowed(override) {
 		cmds = append(cmds, "--allow-ptrace")
 	}
-	if network != nil {
+	if network != nil && len(override.NetworkDomains) > 0 {
+		cmds = append(cmds, "--nameserver", netpolicy.Nameserver)
+		for _, domain := range override.NetworkDomains {
+			cmds = append(cmds, "--network-domain", domain)
+		}
+	} else if network != nil {
 		cmds = append(cmds, "--nameserver", slirpNameserver)
 	}
 

@@ -32,6 +32,7 @@ import (
 	"github.com/mirkobrombin/cpak/pkg/filegrant"
 	"github.com/mirkobrombin/cpak/pkg/grantproto"
 	"github.com/mirkobrombin/cpak/pkg/ldcache"
+	"github.com/mirkobrombin/cpak/pkg/netpolicy"
 	"github.com/mirkobrombin/cpak/pkg/runtimeproto"
 	"github.com/mirkobrombin/cpak/pkg/sandbox"
 	"github.com/mirkobrombin/cpak/pkg/tools"
@@ -104,6 +105,7 @@ type SpawnCmd struct {
 	LoginSession       bool     `cli:"login-session" help:"mount host login session state read-only"`
 	Nvidia             bool     `cli:"nvidia" help:"mount the host NVIDIA userspace driver"`
 	Nameserver         string   `cli:"nameserver" help:"replace resolv.conf with this nameserver"`
+	NetworkDomains     []string `cli:"network-domain" help:"only let the network reach this domain and its subdomains"`
 	UserNamespaces     bool     `cli:"user-namespaces" help:"allow application-created user namespaces and nested mounts"`
 	AllowPtrace        bool     `cli:"allow-ptrace" help:"allow tracing inside the private process namespace"`
 	LinkerCache        bool     `cli:"linker-cache" help:"index the linker configuration of the root into its ld.so.cache"`
@@ -1892,6 +1894,11 @@ func (c *SpawnCmd) serveInit(listener *unixsocket.Listener, grantListener net.Li
 	for _, env := range envVars {
 		if strings.HasPrefix(env, "CPAK_") {
 			c.spawnVerbose("CPAK env var found: ", env)
+		}
+	}
+	if len(c.NetworkDomains) > 0 {
+		if err := netpolicy.Start(c.NetworkDomains, nil); err != nil {
+			return fmt.Errorf("limit the network to its domains: %w", err)
 		}
 	}
 	go c.serveGrantMounts(grantListener, grantMounts)
