@@ -699,6 +699,11 @@ func (c *Cpak) startContainer(container types.Container, app types.Application, 
 		}
 		cmds = append(cmds, fonts...)
 	}
+	themes, themeErr := c.hostThemeArguments(app, override)
+	if themeErr != nil {
+		return "", 0, "", themeErr
+	}
+	cmds = append(cmds, themes...)
 
 	if container.SystemBrokerSocketPath != "" {
 		cmds = append(cmds, "--env", "CPAK_SYSTEM_BROKER_SOCKET="+systemBrokerSocketTarget)
@@ -734,7 +739,7 @@ func (c *Cpak) startContainer(container types.Container, app types.Application, 
 	}
 	containerEnv = inheritHostTimezone(containerEnv)
 	containerEnv = inheritHostCursor(containerEnv)
-	containerEnv = inheritHostAppearance(containerEnv)
+	containerEnv = inheritHostAppearance(containerEnv, container.DesktopBusSocketPath != "")
 	containerEnv = containerDataDirectories(containerEnv)
 	if app.Flatpak != nil {
 		// An application's own data comes before its runtime's, as it does
@@ -753,6 +758,7 @@ func (c *Cpak) startContainer(container types.Container, app types.Application, 
 		}
 	}
 	containerEnv = configureWaylandDisplay(containerEnv, wayland.Display, wayland.SocketPath)
+	containerEnv = hostThemeEnvironment(containerEnv, app, override)
 	if container.DesktopBusSocketPath != "" {
 		containerEnv = setEnvironmentValue(containerEnv, "DBUS_SESSION_BUS_ADDRESS", "unix:path="+hostSessionBusPath())
 		containerEnv = setEnvironmentValue(containerEnv, "GTK_USE_PORTAL", "1")
@@ -1339,7 +1345,7 @@ func containerEnvironment(app types.Application, override types.Override, contai
 		envVars = normalizeLocaleEnvironment(envVars)
 	}
 	envVars = inheritHostCursor(envVars)
-	envVars = inheritHostAppearance(envVars)
+	envVars = inheritHostAppearance(envVars, container.DesktopBusSocketPath != "")
 	envVars = containerDataDirectories(envVars)
 	if override.SocketAtSpiBus && len(atSpiSocketPaths(fmt.Sprintf("%d", os.Getuid()))) == 0 {
 		envVars = setEnvironmentValue(envVars, "NO_AT_BRIDGE", "1")
@@ -1354,6 +1360,7 @@ func containerEnvironment(app types.Application, override types.Override, contai
 		}
 	}
 	envVars = configureWaylandDisplay(envVars, wayland.Display, wayland.SocketPath)
+	envVars = hostThemeEnvironment(envVars, app, override)
 	envVars = append(envVars, "CPAK_CONTAINER_ID="+container.CpakId)
 	if container.SystemBrokerSocketPath != "" {
 		envVars = append(envVars, "CPAK_SYSTEM_BROKER_SOCKET="+systemBrokerSocketTarget)
@@ -1847,7 +1854,7 @@ func startDesktopBusProxy(container types.Container, app types.Application, over
 }
 
 func desktopBusProxyRequested(override types.Override) bool {
-	return override.Network || override.FilePicker.Enabled() || override.SessionBus.Enabled()
+	return override.Network || override.FilePicker.Enabled() || override.SessionBus.Enabled() || override.SocketWayland || override.SocketX11
 }
 
 func bluetoothProxyRequested(override types.Override) bool {

@@ -109,6 +109,7 @@ func (b *portalBus) serveConnection(parent context.Context, raw *net.UnixConn) {
 	client := &serializedConn{UnixConn: raw}
 	client.serial.Store(1 << 30)
 	connection := &portalConnection{owned: map[string]bool{}}
+	defer b.proxy.settings.attach(client)()
 	defer connection.endSpawned()
 	for {
 		packet, err := readMessage(raw)
@@ -482,31 +483,6 @@ func (b *portalBus) openURI(ctx context.Context, client *serializedConn, connect
 // settingsNamespaces are what the settings portal answers: the appearance
 // every toolkit reads, and the interface settings GTK and libadwaita take the
 // icon theme from. Nothing else of the host's configuration is visible.
-func (b *portalBus) settingsNamespaces() map[string]map[string]dbus.Variant {
-	interfaceSettings := map[string]dbus.Variant{}
-	if theme := b.proxy.options.IconTheme; theme != "" {
-		interfaceSettings["icon-theme"] = dbus.MakeVariant(theme)
-	}
-	scheme := "default"
-	switch b.proxy.options.ColorScheme {
-	case 1:
-		scheme = "prefer-dark"
-	case 2:
-		scheme = "prefer-light"
-	}
-	interfaceSettings["color-scheme"] = dbus.MakeVariant(scheme)
-	interfaceSettings["font-antialiasing"] = dbus.MakeVariant(fontSetting(b.proxy.options.FontAntialiasing, "grayscale"))
-	interfaceSettings["font-hinting"] = dbus.MakeVariant(fontSetting(b.proxy.options.FontHinting, "slight"))
-	interfaceSettings["font-rgba-order"] = dbus.MakeVariant(fontSetting(b.proxy.options.FontRGBAOrder, "rgb"))
-	return map[string]map[string]dbus.Variant{
-		appearanceNamespace: {
-			"color-scheme": dbus.MakeVariant(b.proxy.options.ColorScheme),
-			"contrast":     dbus.MakeVariant(uint32(0)),
-		},
-		interfaceNamespace: interfaceSettings,
-	}
-}
-
 var fontSettingValues = map[string][]string{
 	"font-antialiasing": {"none", "grayscale", "rgba"},
 	"font-hinting":      {"none", "slight", "medium", "full"},
@@ -538,47 +514,12 @@ func namespaceMatches(pattern, namespace string) bool {
 }
 
 func (b *portalBus) settings(client *serializedConn, connection *portalConnection, call *dbus.Message, member string) {
-	namespaces := b.settingsNamespaces()
-	switch member {
-	case "Read", "ReadOne":
-		if len(call.Body) != 2 {
-			b.fail(client, connection, call, portalUniqueName, errorInvalidArgs, "expected a namespace and a key")
-			return
-		}
-		namespace, _ := call.Body[0].(string)
-		key, _ := call.Body[1].(string)
-		value, found := namespaces[namespace][key]
-		if !found {
-			b.fail(client, connection, call, portalUniqueName, errorPortalNotFound, "requested setting not found")
-			return
-		}
-		if member == "Read" {
-			// Read predates ReadOne and wraps its value in a second variant,
-			// which is what the toolkits that still call it unwrap.
-			value = dbus.MakeVariant(value)
-		}
-		b.reply(client, connection, call, portalUniqueName, value)
-	case "ReadAll":
-		if len(call.Body) != 1 {
-			b.fail(client, connection, call, portalUniqueName, errorInvalidArgs, "expected namespaces")
-			return
-		}
-		patterns, _ := call.Body[0].([]string)
-		if len(patterns) == 0 {
-			patterns = []string{""}
-		}
-		result := map[string]map[string]dbus.Variant{}
-		for name, values := range namespaces {
-			for _, pattern := range patterns {
-				if namespaceMatches(pattern, name) {
-					result[name] = values
-				}
-			}
-		}
-		b.reply(client, connection, call, portalUniqueName, result)
-	default:
-		b.fail(client, connection, call, portalUniqueName, errorUnknownMethod, "unknown method")
+	body, errorName, detail := b.proxy.settings.answer(call, member)
+	if errorName != "" {
+		b.fail(client, connection, call, portalUniqueName, errorName, detail)
+		return
 	}
+	b.reply(client, connection, call, portalUniqueName, body...)
 }
 
 // networkMonitor answers from the application's policy rather than from the

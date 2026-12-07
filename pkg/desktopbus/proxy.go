@@ -67,10 +67,11 @@ type Options struct {
 	// Flatpak portal starts helper processes inside the same sandbox.
 	ExecSocketPath string
 	// IconTheme is the icon theme the settings portal reports.
-	IconTheme        string
-	FontAntialiasing string
-	FontHinting      string
-	FontRGBAOrder    string
+	IconTheme           string
+	FontAntialiasing    string
+	FontHinting         string
+	FontRGBAOrder       string
+	HostSettingsAddress string
 }
 
 type Proxy struct {
@@ -79,6 +80,7 @@ type Proxy struct {
 	bluezSender  string
 	mu           sync.Mutex
 	requests     map[dbus.ObjectPath]context.CancelFunc
+	settings     *settingsView
 }
 
 const maxServiceReplies = 4096
@@ -145,8 +147,12 @@ func Serve(ctx context.Context, options Options) error {
 	}
 	proxy := &Proxy{options: options, portalSender: portalSender, bluezSender: bluezSender, requests: map[dbus.ObjectPath]context.CancelFunc{}}
 	serve := proxy.serveConnection
+	proxy.settings = newSettingsView(options, proxy.currentPortalSender)
 	if options.Portals {
 		serve = newPortalBus(proxy).serveConnection
+	}
+	if !options.Bluetooth {
+		go proxy.settings.follow(ctx, options.HostSettingsAddress)
 	}
 	if portalWatcher != nil {
 		go proxy.watchPortalOwner(ctx, portalSignals)
@@ -221,6 +227,9 @@ func (p *Proxy) serveConnection(parent context.Context, raw *net.UnixConn) {
 	defer cancel()
 	client := &serializedConn{UnixConn: raw}
 	client.serial.Store(1 << 30)
+	if !p.options.Bluetooth {
+		defer p.settings.attach(client)()
+	}
 	state := &connectionState{bluetoothReplies: map[uint32]string{}, serviceReplies: map[serviceReplyKey]struct{}{}}
 	errorsChannel := make(chan error, 2)
 	go func() {
@@ -409,6 +418,22 @@ func (p *Proxy) intercept(ctx context.Context, client *serializedConn, state *co
 		go p.pick(requestCtx, client, handle, state.clientName(), request)
 		return true
 	}
+	if p.portalDestination(destination) && path == portalObjectPath && interfaceName == settingsInterface {
+		body, errorName, detail := p.settings.answer(message, member)
+		reply := methodReply(message, body)
+		if errorName != "" {
+			reply = methodError(message, errorName, detail)
+		}
+		if sender := p.currentPortalSender(); sender != "" {
+			reply.Headers[dbus.FieldSender] = dbus.MakeVariant(sender)
+		}
+		_ = client.writeSyntheticMessage(reply)
+		return true
+	}
+	if destination == "org.freedesktop.DBus" && path == dbus.ObjectPath("/org/freedesktop/DBus") && interfaceName == "org.freedesktop.DBus" && member == "ListActivatableNames" && !policyBusCallAllowed(p.options.Policy, destination, path, interfaceName, member, message.Body) {
+		_ = client.writeSyntheticMessage(methodReply(message, []any{[]string{"org.freedesktop.DBus", portalDestination}}))
+		return true
+	}
 	if restrictedBusMatchCall(destination, path, interfaceName, member) {
 		if p.options.NetworkMonitor && networkMonitorMatchCallAllowed(member, message.Body) {
 			return false
@@ -520,8 +545,6 @@ func restrictedBusCallAllowed(destination, portalSender string, path dbus.Object
 	switch interfaceName {
 	case networkInterface:
 		return networkMonitor && networkMonitorCallAllowed(member, body)
-	case settingsInterface:
-		return portalSettingsCallAllowed(member, body)
 	case "org.freedesktop.DBus.Properties":
 		return member == "Get" || member == "GetAll"
 	case "org.freedesktop.DBus.Introspectable":
@@ -543,29 +566,6 @@ func networkMonitorCallAllowed(member string, body []any) bool {
 		_, hostname := body[0].(string)
 		_, port := body[1].(uint32)
 		return hostname && port
-	default:
-		return false
-	}
-}
-
-func portalSettingsCallAllowed(member string, body []any) bool {
-	switch member {
-	case "Read":
-		return len(body) == 2 && body[0] == "org.freedesktop.appearance"
-	case "ReadAll":
-		if len(body) != 1 {
-			return false
-		}
-		namespaces, ok := body[0].([]string)
-		if !ok || len(namespaces) == 0 {
-			return false
-		}
-		for _, namespace := range namespaces {
-			if namespace != "org.freedesktop.appearance" {
-				return false
-			}
-		}
-		return true
 	default:
 		return false
 	}

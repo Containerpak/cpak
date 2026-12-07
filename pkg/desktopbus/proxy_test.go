@@ -89,36 +89,18 @@ func TestSessionBusPolicyAllowsOnlyDeclaredCallsAndNames(t *testing.T) {
 	}
 }
 
-func TestRestrictedBusAllowsOnlyPortalAppearanceSettings(t *testing.T) {
-	if !restrictedBusCallAllowed(
-		portalDestination,
-		portalDestination,
-		portalObjectPath,
-		settingsInterface,
-		"Read",
-		[]any{"org.freedesktop.appearance", "color-scheme"}, false,
-	) {
-		t.Fatal("the desktop appearance setting was refused")
-	}
-	if !restrictedBusCallAllowed(
-		portalDestination,
-		portalDestination,
-		portalObjectPath,
-		settingsInterface,
-		"ReadAll",
-		[]any{[]string{"org.freedesktop.appearance"}}, false,
-	) {
-		t.Fatal("the desktop appearance namespace was refused")
-	}
-	if restrictedBusCallAllowed(
-		portalDestination,
-		portalDestination,
-		portalObjectPath,
-		settingsInterface,
-		"Read",
-		[]any{"org.gnome.desktop.interface", "color-scheme"}, false,
-	) {
-		t.Fatal("an unrelated settings namespace was allowed")
+func TestRestrictedBusNeverForwardsSettings(t *testing.T) {
+	for _, call := range []struct {
+		member string
+		body   []any
+	}{
+		{"Read", []any{"org.freedesktop.appearance", "color-scheme"}},
+		{"ReadOne", []any{"org.gnome.desktop.interface", "gtk-theme"}},
+		{"ReadAll", []any{[]string{"org.gnome.*"}}},
+	} {
+		if restrictedBusCallAllowed(portalDestination, portalDestination, portalObjectPath, settingsInterface, call.member, call.body, false) {
+			t.Fatalf("%s reached the host portal instead of the proxy", call.member)
+		}
 	}
 }
 

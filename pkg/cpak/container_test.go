@@ -869,6 +869,9 @@ func TestDesktopBusProxyRequiresADeclaredCapability(t *testing.T) {
 	if !desktopBusProxyRequested(types.Override{Network: true}) {
 		t.Fatal("network access did not request the desktop bus proxy")
 	}
+	if !desktopBusProxyRequested(types.Override{SocketWayland: true}) {
+		t.Fatal("a Wayland application did not request the desktop bus proxy")
+	}
 }
 
 func TestPrivateDesktopLinksMountOnlyProxyEndpoints(t *testing.T) {

@@ -72,6 +72,13 @@ func (c *DesktopBusProxyCmd) Run() error {
 			return fmt.Errorf("invalid %s: %s", key, value)
 		}
 	}
+	hostSettings := ""
+	if !c.Bluetooth {
+		hostSettings = os.Getenv("DBUS_SESSION_BUS_ADDRESS")
+		if !c.Portals {
+			hostSettings = upstream
+		}
+	}
 	ctx, stop := signalContext()
 	defer stop()
 	return desktopbus.Serve(ctx, desktopbus.Options{
@@ -93,6 +100,8 @@ func (c *DesktopBusProxyCmd) Run() error {
 		FontAntialiasing: c.FontAntialiasing,
 		FontHinting:      c.FontHinting,
 		FontRGBAOrder:    c.FontRGBAOrder,
+
+		HostSettingsAddress: hostSettings,
 	})
 }
 

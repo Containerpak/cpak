@@ -63,7 +63,10 @@ func readHostFontSettings(ctx context.Context) [][2]string {
 	return settings
 }
 
-func inheritHostAppearance(environment []string) []string {
+func inheritHostAppearance(environment []string, settingsPortal bool) []string {
+	if settingsPortal {
+		return environment
+	}
 	return applyHostGTKTheme(environment, detectedHostGTKTheme())
 }
 
