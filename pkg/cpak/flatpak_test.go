@@ -415,16 +415,16 @@ func TestHostIconThemeIsReadFromGTKSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := &Cpak{}
-	if theme := c.flatpakIconTheme(); theme != "Adwaita" {
-		t.Fatalf("without host icons the theme is %s", theme)
+	if theme := c.flatpakIconTheme(); theme != (flatpakIcons{name: "Adwaita"}) {
+		t.Fatalf("without host icons the theme is %v", theme)
 	}
 	c.Options.FlatpakHostIcons = true
-	if theme := c.flatpakIconTheme(); theme != "Papirus" {
-		t.Fatalf("with host icons the theme is %s", theme)
+	if theme := c.flatpakIconTheme(); theme != (flatpakIcons{name: "Papirus", follows: true}) {
+		t.Fatalf("with host icons the theme is %v", theme)
 	}
 	c.Options.FlatpakIconTheme = "Breeze"
-	if theme := c.flatpakIconTheme(); theme != "Breeze" {
-		t.Fatalf("the configured theme is overridden by %s", theme)
+	if theme := c.flatpakIconTheme(); theme != (flatpakIcons{name: "Breeze"}) {
+		t.Fatalf("the configured theme is overridden by %v", theme)
 	}
 	args := strings.Join(c.flatpakLaunchArguments(types.Application{Flatpak: &types.FlatpakSource{}}), " ")
 	if !strings.Contains(args, "--linker-cache") {

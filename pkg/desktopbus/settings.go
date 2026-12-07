@@ -59,6 +59,9 @@ func newSettingsView(options Options, sender func() string) *settingsView {
 	view.values[interfaceNamespace]["font-antialiasing"] = dbus.MakeVariant(fontSetting(options.FontAntialiasing, "grayscale"))
 	view.values[interfaceNamespace]["font-hinting"] = dbus.MakeVariant(fontSetting(options.FontHinting, "slight"))
 	view.values[interfaceNamespace]["font-rgba-order"] = dbus.MakeVariant(fontSetting(options.FontRGBAOrder, "rgb"))
+	if options.DefaultIconTheme != "" {
+		view.values[interfaceNamespace]["icon-theme"] = dbus.MakeVariant(options.DefaultIconTheme)
+	}
 	if options.IconTheme != "" {
 		view.values[interfaceNamespace]["icon-theme"] = dbus.MakeVariant(options.IconTheme)
 		view.pinned[interfaceNamespace]["icon-theme"] = true

@@ -22,10 +22,18 @@ func hostThemesShared(app types.Application, override types.Override) bool {
 	return app.Flatpak != nil || override.SocketWayland || override.SocketX11
 }
 
-func hostThemeDirectories() [][2]string {
-	directories := [][2]string{{"/usr/share/themes", filepath.Join(hostThemesShare, "themes")}}
-	if home, err := os.UserHomeDir(); err == nil {
-		directories = append(directories, [2]string{filepath.Join(home, ".local", "share", "themes"), filepath.Join(hostUserThemesShare, "themes")})
+func hostThemeDirectories(app types.Application) [][2]string {
+	kinds := []string{"themes"}
+	if app.Flatpak == nil {
+		kinds = append(kinds, "icons")
+	}
+	home, homeErr := os.UserHomeDir()
+	directories := [][2]string{}
+	for _, kind := range kinds {
+		directories = append(directories, [2]string{filepath.Join("/usr/share", kind), filepath.Join(hostThemesShare, kind)})
+		if homeErr == nil {
+			directories = append(directories, [2]string{filepath.Join(home, ".local", "share", kind), filepath.Join(hostUserThemesShare, kind)})
+		}
 	}
 	return directories
 }
@@ -35,7 +43,7 @@ func (c *Cpak) hostThemeArguments(app types.Application, override types.Override
 		return nil, nil
 	}
 	arguments := []string{}
-	for _, directory := range hostThemeDirectories() {
+	for _, directory := range hostThemeDirectories(app) {
 		info, err := os.Stat(directory[0])
 		if os.IsNotExist(err) {
 			continue

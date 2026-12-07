@@ -34,6 +34,7 @@ type DesktopBusProxyCmd struct {
 	OpenURI          bool   `cli:"open-uri" help:"Open links through the cpak broker"`
 	ExecSocketPath   string `cli:"exec-socket" help:"Container command socket for processes started through the Flatpak portal"`
 	IconTheme        string `cli:"icon-theme" help:"Icon theme reported by the settings portal"`
+	DefaultIconTheme string `cli:"default-icon-theme" help:"Icon theme reported until the host settings portal names one"`
 	FontAntialiasing string `cli:"font-antialiasing" help:"Font antialiasing reported by the settings portal"`
 	FontHinting      string `cli:"font-hinting" help:"Font hinting reported by the settings portal"`
 	FontRGBAOrder    string `cli:"font-rgba-order" help:"Subpixel order reported by the settings portal"`
@@ -97,6 +98,7 @@ func (c *DesktopBusProxyCmd) Run() error {
 		OpenURI:          c.OpenURI,
 		ExecSocketPath:   c.ExecSocketPath,
 		IconTheme:        c.IconTheme,
+		DefaultIconTheme: c.DefaultIconTheme,
 		FontAntialiasing: c.FontAntialiasing,
 		FontHinting:      c.FontHinting,
 		FontRGBAOrder:    c.FontRGBAOrder,

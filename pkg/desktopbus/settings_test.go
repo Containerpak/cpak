@@ -70,6 +70,17 @@ func TestSettingsViewFollowsOnlyExposedHostKeys(t *testing.T) {
 	}
 }
 
+func TestDefaultIconThemeFollowsTheHost(t *testing.T) {
+	view := newSettingsView(Options{DefaultIconTheme: "Papirus"}, func() string { return "" })
+	if value, _ := view.lookup(interfaceNamespace, "icon-theme"); value.Value() != "Papirus" {
+		t.Fatalf("icon-theme = %v", value)
+	}
+	view.update(interfaceNamespace, "icon-theme", dbus.MakeVariant("Iride"))
+	if value, _ := view.lookup(interfaceNamespace, "icon-theme"); value.Value() != "Iride" {
+		t.Fatalf("the host icon theme did not replace the default: %v", value)
+	}
+}
+
 func TestSettingsViewReadAllMatchesPatterns(t *testing.T) {
 	view := newSettingsView(Options{}, func() string { return "" })
 	body, _, _ := view.answer(settingsCall("ReadAll", []string{"org.gnome.*"}), "ReadAll")

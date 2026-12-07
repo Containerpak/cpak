@@ -50,16 +50,23 @@ func (c *Cpak) flatpakLaunchArguments(app types.Application) []string {
 }
 
 // flatpakIconTheme is the icon theme the settings portal reports.
-func (c *Cpak) flatpakIconTheme() string {
+type flatpakIcons struct {
+	name    string
+	follows bool
+}
+
+func (c *Cpak) flatpakIconTheme() flatpakIcons {
 	if c.Options.FlatpakIconTheme != "" {
-		return c.Options.FlatpakIconTheme
+		return flatpakIcons{name: c.Options.FlatpakIconTheme}
 	}
 	if c.Options.FlatpakHostIcons {
-		if theme := hostGTKIconTheme(); theme != "" {
-			return theme
+		theme := hostGTKIconTheme()
+		if theme == "" {
+			theme = "Adwaita"
 		}
+		return flatpakIcons{name: theme, follows: true}
 	}
-	return "Adwaita"
+	return flatpakIcons{name: "Adwaita"}
 }
 
 // hostGTKIconTheme reads the icon theme the host's GTK is configured with
@@ -100,8 +107,13 @@ func validThemeName(name string) bool {
 // session bus: the toolkits of a Flatpak runtime talk to portals, and every
 // portal they reach is answered by cpak and gated by the application's
 // policy, without a host session bus anywhere in the path.
-func flatpakPortalArguments(container types.Container, app types.Application, override types.Override, iconTheme string) []string {
-	arguments := []string{"--portals", "--app-name", app.Name, "--exec-socket", container.ExecSocketPath, "--icon-theme", iconTheme}
+func flatpakPortalArguments(container types.Container, app types.Application, override types.Override, iconTheme flatpakIcons) []string {
+	arguments := []string{"--portals", "--app-name", app.Name, "--exec-socket", container.ExecSocketPath}
+	if iconTheme.follows {
+		arguments = append(arguments, "--default-icon-theme", iconTheme.name)
+	} else {
+		arguments = append(arguments, "--icon-theme", iconTheme.name)
+	}
 	if scheme := hostColorScheme(); scheme != 0 {
 		arguments = append(arguments, "--color-scheme", strconv.Itoa(int(scheme)))
 	}

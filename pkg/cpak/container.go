@@ -1819,7 +1819,7 @@ func cleanupNetworkHelper(container types.Container) {
 	}
 }
 
-func startDesktopBusProxy(container types.Container, app types.Application, override types.Override, iconTheme string) (int, error) {
+func startDesktopBusProxy(container types.Container, app types.Application, override types.Override, iconTheme flatpakIcons) (int, error) {
 	arguments := []string{
 		"desktop-bus-proxy",
 		"--socket-path", container.DesktopBusSocketPath,

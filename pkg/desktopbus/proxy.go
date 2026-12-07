@@ -68,6 +68,7 @@ type Options struct {
 	ExecSocketPath string
 	// IconTheme is the icon theme the settings portal reports.
 	IconTheme           string
+	DefaultIconTheme    string
 	FontAntialiasing    string
 	FontHinting         string
 	FontRGBAOrder       string

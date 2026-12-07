@@ -39,3 +39,18 @@ func TestInheritHostAppearanceLeavesThemeToSettingsPortal(t *testing.T) {
 		t.Fatalf("GTK_THEME forced to %q while the settings portal serves the theme", got)
 	}
 }
+
+func TestHostIconsReachNativeApplications(t *testing.T) {
+	targets := map[string]bool{}
+	for _, directory := range hostThemeDirectories(types.Application{}) {
+		targets[directory[1]] = true
+	}
+	if !targets[hostThemesShare+"/icons"] || !targets[hostThemesShare+"/themes"] {
+		t.Fatalf("native applications miss host themes or icons: %v", targets)
+	}
+	for _, directory := range hostThemeDirectories(types.Application{Flatpak: &types.FlatpakSource{}}) {
+		if directory[1] == hostThemesShare+"/icons" {
+			t.Fatal("Flatpak icons were shared outside the flatpak_host_icons option")
+		}
+	}
+}
