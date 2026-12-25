@@ -6,13 +6,13 @@
   outputs = { self, nixpkgs }:
     let
       version = "2.14.22";
-      vendorHash = "sha256-lxRSKn7Edlw/lyHDJhkSMdSZsUxqwXIW8jwa/CIqWgM=";
+      vendorHash = "sha256-dserGIz81E6YGznhkJ0CUVdnMh/1T3HEM1KvlmVvK5s=";
       buildGoModuleFor = pkgs: pkgs.buildGo126Module.override {
         go = pkgs.go_1_26.overrideAttrs (final: previous: {
-          version = "1.26.9";
+          version = "1.26.12";
           src = pkgs.fetchurl {
             url = "https://go.dev/dl/go${final.version}.src.tar.gz";
-            hash = "sha256-lzXX3Ntls10/pXfwQGRzfAO4nPGitx5uaf4vPG+f1Mo=";
+            hash = "sha256-e6hJwtfQxIXHm+RGcKNpMQbmwWrbNz2NUPkvW9EAPAE=";
           };
         });
       };
