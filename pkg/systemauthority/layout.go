@@ -13,17 +13,20 @@ import (
 )
 
 const (
-	standardPrefix    = "/usr/local"
-	nixStorePrefix    = "/nix/store"
-	busPolicyPath     = "/etc/dbus-1/system.d/it.cpak.SystemAuthority1.conf"
-	polkitActionsPath = "/usr/share/polkit-1/actions"
-	serviceFileName   = "it.cpak.SystemAuthority1.service"
-	polkitPolicyName  = "it.cpak.system.policy"
+	standardPrefix   = "/usr/local"
+	nixStorePrefix   = "/nix/store"
+	busPolicyPath    = "/etc/dbus-1/system.d/it.cpak.SystemAuthority1.conf"
+	serviceFileName  = "it.cpak.SystemAuthority1.service"
+	polkitPolicyName = "it.cpak.system.policy"
 )
 
 // Image based systems keep the standard prefix read-only, so the integration
 // falls back to the first prefix that accepts a privileged write.
 var installPrefixes = []string{standardPrefix, "/opt/cpak", "/var/lib/cpak"}
+
+// Every polkitd reads the first directory. The second one is read since polkit
+// 124 and is the only choice on image based systems, where /usr is read-only.
+var polkitActionsPaths = []string{"/usr/share/polkit-1/actions", "/etc/polkit-1/actions"}
 
 type layout struct {
 	prefix   string
@@ -42,7 +45,7 @@ func layoutFor(prefix string) layout {
 		storage:  filepath.Join(prefix, "bin", "cpak-storaged"),
 		service:  filepath.Join(prefix, "share", "dbus-1", "system-services", serviceFileName),
 		policy:   busPolicyPath,
-		polkit:   filepath.Join(polkitActionsPath, polkitPolicyName),
+		polkit:   filepath.Join(polkitActionsPaths[0], polkitPolicyName),
 		sessions: filepath.Join(prefix, "share", "wayland-sessions"),
 	}
 	return l
@@ -100,9 +103,16 @@ func (l layout) serviceDirectory() string {
 func writableLayout() (layout, error) {
 	for _, prefix := range installPrefixes {
 		l := layoutFor(prefix)
-		if err := probeWritable(filepath.Dir(l.binary)); err == nil {
-			return l, nil
+		if err := probeWritable(filepath.Dir(l.binary)); err != nil {
+			continue
 		}
+		for _, directory := range polkitActionsPaths {
+			if err := probeWritable(directory); err == nil {
+				l.polkit = filepath.Join(directory, polkitPolicyName)
+				return l, nil
+			}
+		}
+		return layout{}, errors.New("no writable polkit directory for the system integration")
 	}
 	return layout{}, errors.New("no writable prefix for the system integration")
 }
@@ -111,6 +121,12 @@ func installedLayout() (layout, bool) {
 	for _, prefix := range installPrefixes {
 		l := layoutFor(prefix)
 		if trustedFile(l.binary) {
+			for _, directory := range polkitActionsPaths {
+				if path := filepath.Join(directory, polkitPolicyName); trustedFile(path) {
+					l.polkit = path
+					break
+				}
+			}
 			return l, true
 		}
 	}

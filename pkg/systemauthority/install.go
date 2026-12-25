@@ -120,12 +120,14 @@ func Uninstall() error {
 	}
 	paths := []string{
 		busPolicyPath,
-		filepath.Join("/etc/polkit-1/actions", polkitPolicyName),
 		filepath.Join(standardPrefix, "share/polkit-1/actions", polkitPolicyName),
+	}
+	for _, directory := range polkitActionsPaths {
+		paths = append(paths, filepath.Join(directory, polkitPolicyName))
 	}
 	for _, prefix := range installPrefixes {
 		candidate := layoutFor(prefix)
-		paths = append(paths, candidate.service, candidate.polkit, candidate.binary, candidate.storage)
+		paths = append(paths, candidate.service, candidate.binary, candidate.storage)
 	}
 	if systemdIsRunning() {
 		paths = append(paths, systemdUnitPath)

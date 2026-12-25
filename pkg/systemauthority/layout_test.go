@@ -18,6 +18,13 @@ func usePrefixes(t *testing.T, prefixes ...string) {
 	t.Cleanup(func() { installPrefixes = original })
 }
 
+func usePolkitDirectories(t *testing.T, directories ...string) {
+	t.Helper()
+	original := polkitActionsPaths
+	polkitActionsPaths = directories
+	t.Cleanup(func() { polkitActionsPaths = original })
+}
+
 func TestWritableLayoutSkipsUnusablePrefix(t *testing.T) {
 	root := t.TempDir()
 	blocked := filepath.Join(root, "blocked")
@@ -26,6 +33,7 @@ func TestWritableLayoutSkipsUnusablePrefix(t *testing.T) {
 		t.Fatal(err)
 	}
 	usePrefixes(t, blocked, fallback)
+	usePolkitDirectories(t, filepath.Join(root, "actions"))
 	target, err := writableLayout()
 	if err != nil {
 		t.Fatal(err)
@@ -52,12 +60,35 @@ func TestWritableLayoutSkipsReadOnlyPrefix(t *testing.T) {
 		t.Fatal(err)
 	}
 	usePrefixes(t, blocked, fallback)
+	usePolkitDirectories(t, filepath.Join(root, "actions"))
 	target, err := writableLayout()
 	if err != nil {
 		t.Fatal(err)
 	}
 	if target.prefix != fallback {
 		t.Fatalf("got prefix %s, want the writable one %s", target.prefix, fallback)
+	}
+}
+
+func TestWritableLayoutMovesThePolkitActionOffAReadOnlyDirectory(t *testing.T) {
+	root := t.TempDir()
+	blocked := filepath.Join(root, "blocked")
+	fallback := filepath.Join(root, "etc", "polkit-1", "actions")
+	if err := os.WriteFile(blocked, nil, 0644); err != nil {
+		t.Fatal(err)
+	}
+	usePrefixes(t, filepath.Join(root, "prefix"))
+	usePolkitDirectories(t, filepath.Join(blocked, "actions"), fallback)
+	target, err := writableLayout()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if target.polkit != filepath.Join(fallback, polkitPolicyName) {
+		t.Fatalf("got polkit action %s, want it in %s", target.polkit, fallback)
+	}
+	usePolkitDirectories(t, filepath.Join(blocked, "actions"))
+	if _, err := writableLayout(); err == nil {
+		t.Fatal("an install without a usable polkit directory was accepted")
 	}
 }
 
@@ -74,7 +105,7 @@ func TestWritableLayoutReportsWhenNoPrefixAccepts(t *testing.T) {
 
 func TestRelocatedLayoutStaysInScannedDirectories(t *testing.T) {
 	relocated := layoutFor("/opt/cpak")
-	if relocated.polkit != filepath.Join(polkitActionsPath, polkitPolicyName) {
+	if relocated.polkit != filepath.Join(polkitActionsPaths[0], polkitPolicyName) {
 		t.Fatalf("the relocated polkit action is not where polkitd looks: %s", relocated.polkit)
 	}
 	if relocated.serviceDirectory() != "/opt/cpak/share/dbus-1/system-services" {
