@@ -8,8 +8,11 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/signal"
 	"strings"
+	"syscall"
 
+	"github.com/mirkobrombin/cpak/pkg/logger"
 	"github.com/mirkobrombin/cpak/pkg/systemauthority"
 	"github.com/mirkobrombin/cpak/pkg/types"
 )
@@ -80,8 +83,35 @@ func (c *Cpak) RunSession(id string, verbose bool) error {
 		return err
 	}
 	instance := sessionInstance(session.ID)
+	// A login manager that was killed leaves its session running, and it still
+	// holds the seat.
+	if err := c.StopContainerInstance(app, instance); err != nil {
+		return err
+	}
+	defer c.stopSessionOnSignal(app, instance)()
 	runErr := c.runApplicationInstance(app, asLaunched(session.Override), instance, session.Entrypoint, verbose, false)
 	return errors.Join(runErr, c.StopContainerInstance(app, instance))
+}
+
+// stopSessionOnSignal ends the session when the login manager ends this
+// process, and returns the function that stops watching.
+func (c *Cpak) stopSessionOnSignal(app types.Application, instance string) func() {
+	signals := make(chan os.Signal, 1)
+	done := make(chan struct{})
+	signal.Notify(signals, syscall.SIGTERM, syscall.SIGHUP)
+	go func() {
+		select {
+		case <-signals:
+			if err := c.StopContainerInstance(app, instance); err != nil {
+				logger.Printf("Cannot stop session %s: %v", sessionIDOfInstance(instance), err)
+			}
+		case <-done:
+		}
+	}()
+	return func() {
+		signal.Stop(signals)
+		close(done)
+	}
 }
 
 func findSession(sessions []types.Session, id string) (types.Session, error) {
