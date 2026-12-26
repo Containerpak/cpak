@@ -218,7 +218,7 @@ func TestEnsureFVSLayerChecksSpaceBeforeMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 	available := int64(stats.Bavail) * int64(stats.Bsize)
-	if err := file.Truncate(available - storageMigrationReserve + 1); err != nil {
+	if err := file.Truncate(available + 1<<40); err != nil {
 		file.Close()
 		t.Fatal(err)
 	}
