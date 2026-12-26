@@ -244,6 +244,32 @@ func TestGateLaunchNamesTheLayerWhoseCheckoutChanged(t *testing.T) {
 	}
 }
 
+// The layers of an installed application are named with a prefix, and the gate
+// has to recognise their prepared checkouts like it does for a bare digest.
+func TestGateLaunchRecognisesPreparedCheckoutsOfPrefixedLayers(t *testing.T) {
+	requireCheckoutResolve(t)
+	cp := newTestCpak(t)
+	ledger := useAnchorLedger(t)
+	layers := []string{integrity.VerifiedOCILayerPrefix + measuredLayer, integrity.LocalLayerPrefix + measuredOtherLayer}
+	checkout := preparedCheckouts(t, cp, layers...)[layers[0]]
+
+	app := measuredApplication(layers...)
+	derived, err := cp.verifyLaunch(app, types.Override{}, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	enrol(t, ledger, derived)
+	identity, err := cp.gateLaunch(app, types.Override{}, nil, nil)
+	if err != nil || identity.Verdict != LaunchRecognised {
+		t.Fatalf("the launch that was enrolled was not recognised: verdict %s err %v", identity.Verdict, err)
+	}
+
+	tamperWithCheckout(t, filepath.Join(checkout, "usr", "share", "value"))
+	if _, err = cp.gateLaunch(app, types.Override{}, nil, nil); !errors.Is(err, errLaunchTampered) {
+		t.Fatalf("got %v, want a changed prepared checkout to be refused", err)
+	}
+}
+
 // A checkout no state describes is not a match and not a mismatch. Nothing
 // answers for what is about to be mounted, which is the unbound case. The
 // binding is left in place here, so the launch is still describable and the

@@ -191,28 +191,11 @@ func (c *Cpak) refuseAnsweredLegacyLayer(bindings integrity.Bindings, layer stri
 // carries no binding and never will; every other failure is returned, so a
 // record that cannot be read stays a refusal instead of becoming a pass.
 func layerIsBound(bindings integrity.Bindings, layer string) (bool, error) {
-	if !bindableLayer(layer) {
+	if !integrity.IsLayerReference(layer) {
 		return false, nil
 	}
 	_, bound, err := bindings.Lookup(layer)
 	return bound, err
-}
-
-// bindableLayer reports whether the binding ledger can file a layer reference
-// at all. It keys on the bare sha256 digest and refuses every other shape. The
-// rule is repeated here rather than read off a failed lookup, so that a lookup
-// which failed for any other reason keeps its meaning.
-func bindableLayer(reference string) bool {
-	digest := strings.TrimPrefix(reference, "sha256:")
-	if len(digest) != 64 {
-		return false
-	}
-	for _, character := range digest {
-		if (character < '0' || character > '9') && (character < 'a' || character > 'f') {
-			return false
-		}
-	}
-	return true
 }
 
 // legacyLayerFindings names the layers of a launch the store still holds in the

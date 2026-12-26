@@ -168,6 +168,12 @@ func (b *DirectoryBindings) path(digest string) string {
 	return filepath.Join(b.directory, digest+".json")
 }
 
+// IsLayerReference reports whether a binding can be filed for a layer.
+func IsLayerReference(reference string) bool {
+	_, err := canonicalLayerDigest(reference)
+	return err == nil
+}
+
 // canonicalLayerDigest strips the SHA-256 algorithm label. The verified
 // namespace stays part of the key so it cannot reuse a legacy binding.
 func canonicalLayerDigest(reference string) (string, error) {

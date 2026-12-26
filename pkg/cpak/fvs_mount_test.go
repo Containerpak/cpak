@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/mirkobrombin/cpak/pkg/integrity"
 	"github.com/mirkobrombin/cpak/pkg/types"
 )
 
@@ -102,6 +103,24 @@ func TestLegacyLayerDirectoriesRefuseTheCopyOfABoundLayer(t *testing.T) {
 
 	if _, err := cp.legacyLayerDirectories([]string{legacyBoundLayer}); !errors.Is(err, errLegacyLayerRefused) {
 		t.Fatalf("the legacy copy of a bound layer was served: %v", err)
+	}
+}
+
+func TestLegacyLayerDirectoriesRefuseTheCopyOfAPrefixedBoundLayer(t *testing.T) {
+	for _, prefix := range []string{integrity.VerifiedOCILayerPrefix, integrity.LocalLayerPrefix} {
+		cp := newTestCpak(t)
+		layer := prefix + legacyBoundLayer
+		seedFVSLayerFile(t, cp, layer, "usr/share/value", []byte("payload"))
+		if err := cp.recordLayerBinding(layer); err != nil {
+			t.Fatalf("the layer was not bound, so this test proves nothing: %v", err)
+		}
+		if err := os.RemoveAll(cp.fvsLayerPath(layer)); err != nil {
+			t.Fatal(err)
+		}
+		plantLegacyLayer(t, cp, layer, []byte("trojan"))
+		if _, err := cp.legacyLayerDirectories([]string{layer}); !errors.Is(err, errLegacyLayerRefused) {
+			t.Fatalf("the legacy copy of %s was served: %v", layer, err)
+		}
 	}
 }
 

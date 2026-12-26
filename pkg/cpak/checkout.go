@@ -315,7 +315,7 @@ func beforeCheckoutPath(first, second string) bool {
 // derivable shape and answers errCheckoutUnderivable: a caller has to read that
 // as nothing answering for the checkout, and never as a checkout that matched.
 func (c *Cpak) boundCheckoutShape(layer string) (checkoutShape, error) {
-	if !bindableLayerDigest(layer) {
+	if !integrity.IsLayerReference(layer) {
 		return checkoutShape{}, fmt.Errorf("%w: %s is not a layer a pull can bind", errCheckoutUnderivable, layer)
 	}
 	bindings, err := c.layerBindings()
@@ -330,24 +330,6 @@ func (c *Cpak) boundCheckoutShape(layer string) (checkoutShape, error) {
 		return checkoutShape{}, fmt.Errorf("%w: layer %s is not bound", errCheckoutUnderivable, layer)
 	}
 	return deriveCheckoutShape(c.fvsLayerPath(layer), binding.StateID)
-}
-
-// bindableLayerDigest reports whether a layer identifier is one the binding
-// ledger can file at all. A name that is not a sha256 reference is not a layer
-// any pull ever bound, so it has no derivable shape, and asking the ledger
-// about it would turn that into a failure instead of the unrecorded case it is.
-// It mirrors the rule the ledger applies, which the ledger does not export.
-func bindableLayerDigest(layer string) bool {
-	digest := strings.TrimPrefix(layer, "sha256:")
-	if len(digest) != 64 {
-		return false
-	}
-	for _, character := range digest {
-		if (character < '0' || character > '9') && (character < 'a' || character > 'f') {
-			return false
-		}
-	}
-	return true
 }
 
 // checkoutRecord is what the store remembers about one prepared checkout: the

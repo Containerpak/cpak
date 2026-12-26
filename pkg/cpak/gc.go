@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	fvsrepo "github.com/fvs-lab/fvs2/repo"
+	"github.com/mirkobrombin/cpak/pkg/integrity"
 	"github.com/mirkobrombin/cpak/pkg/logger"
 	"github.com/mirkobrombin/cpak/pkg/types"
 	"github.com/mirkobrombin/dabadee/v2/pkg/store"
@@ -197,15 +198,7 @@ func layerRecordDigest(name string) (string, bool) {
 			continue
 		}
 		digest := strings.TrimSuffix(name, suffix)
-		if len(digest) != 64 {
-			return "", false
-		}
-		for _, character := range digest {
-			if (character < '0' || character > '9') && (character < 'a' || character > 'f') {
-				return "", false
-			}
-		}
-		return digest, true
+		return digest, integrity.IsLayerReference(digest)
 	}
 	return "", false
 }
