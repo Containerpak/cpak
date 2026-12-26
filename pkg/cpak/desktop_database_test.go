@@ -50,3 +50,50 @@ func TestDesktopExportsRefreshHandlerDatabase(t *testing.T) {
 		t.Fatalf("expected two refreshes of %q, got %q", want, data)
 	}
 }
+
+func TestDesktopExportsWriteHandlerDatabaseWithoutTool(t *testing.T) {
+	c := newTestCpak(t)
+	t.Setenv("PATH", t.TempDir())
+	applications := filepath.Join(os.Getenv("HOME"), ".local", "share", "applications")
+	if err := os.MkdirAll(filepath.Join(applications, "vendor"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, content := range map[string]string{
+		"hidden.desktop":        "[Desktop Entry]\nHidden=true\nMimeType=text/plain;\n",
+		"vendor/editor.desktop": "[Desktop Entry]\nMimeType = text/plain;text/plain;broken;a/b=c;\n[Desktop Action New]\nMimeType=text/html;\n",
+	} {
+		if err := os.WriteFile(filepath.Join(applications, name), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	layer := "desktop-layer"
+	entry := "/usr/share/applications/example.desktop"
+	seedDesktopLayer(t, c, layer, entry, "[Desktop Entry]\nName=Example\nExec=/usr/bin/example %u\nMimeType=x-scheme-handler/example;\n")
+	app := types.Application{
+		CpakId:               "desktop-id",
+		Origin:               "github.com/containerpak/example",
+		ParsedDesktopEntries: []string{entry},
+		ParsedLayers:         []string{layer},
+	}
+	if err := c.createExports(app); err != nil {
+		t.Fatal(err)
+	}
+	exported, err := filepath.Glob(filepath.Join(applications, "*example*.desktop"))
+	if err != nil || len(exported) != 2 {
+		t.Fatalf("expected the exported entry and its alias, got %q, %v", exported, err)
+	}
+	database := filepath.Join(applications, "mimeinfo.cache")
+	want := "[MIME Cache]\ntext/plain=vendor-editor.desktop;\nx-scheme-handler/example=" + filepath.Base(exported[0]) + ";" + filepath.Base(exported[1]) + ";\n"
+	if data, readErr := os.ReadFile(database); readErr != nil || string(data) != want {
+		t.Fatalf("expected %q, got %q, %v", want, data, readErr)
+	}
+
+	if err = c.removeExports(app); err != nil {
+		t.Fatal(err)
+	}
+	want = "[MIME Cache]\ntext/plain=vendor-editor.desktop;\n"
+	if data, readErr := os.ReadFile(database); readErr != nil || string(data) != want {
+		t.Fatalf("expected %q after removal, got %q, %v", want, data, readErr)
+	}
+}
