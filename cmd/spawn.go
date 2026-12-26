@@ -694,7 +694,7 @@ type loginSessionStateMount struct {
 }
 
 func loginSessionStateMounts(hostRoot string) ([]loginSessionStateMount, error) {
-	targets := []string{"/run/systemd/sessions", "/run/systemd/seats", "/run/systemd/users"}
+	targets := []string{"/run/systemd/sessions", "/run/systemd/seats", "/run/systemd/users", "/run/udev/data"}
 	mounts := make([]loginSessionStateMount, 0, len(targets))
 	for _, target := range targets {
 		source := filepath.Join(hostRoot, strings.TrimPrefix(target, "/"))

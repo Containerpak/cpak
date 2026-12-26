@@ -46,8 +46,11 @@ type Options struct {
 	FilePicker       bool
 	NetworkMonitor   bool
 	Bluetooth        bool
-	Policy           types.DBusPolicy
-	PickFile         func(context.Context, systembroker.FilePickerRequest) (systembroker.FilePickerResult, error)
+	// LoginSession is the logind session whose seat a desktop session may
+	// control. Only logind is reachable, and only for this session.
+	LoginSession string
+	Policy       types.DBusPolicy
+	PickFile     func(context.Context, systembroker.FilePickerRequest) (systembroker.FilePickerResult, error)
 
 	// Portals makes the proxy the whole session bus of the sandbox instead
 	// of a filter in front of the host bus, which is then never contacted.
@@ -79,6 +82,7 @@ type Proxy struct {
 	options      Options
 	portalSender string
 	bluezSender  string
+	loginSender  string
 	mu           sync.Mutex
 	requests     map[dbus.ObjectPath]context.CancelFunc
 	settings     *settingsView
@@ -127,15 +131,32 @@ func Serve(ctx context.Context, options Options) error {
 	var portalSignals chan *dbus.Signal
 	var bluezWatcher *dbus.Conn
 	var bluezSignals chan *dbus.Signal
+	loginSender := ""
+	var loginSignals chan *dbus.Signal
 	switch {
 	case options.Portals:
 		portalSender = portalUniqueName
-	case options.Bluetooth:
-		bluezWatcher, bluezSignals, bluezSender, err = watchBusNameOwner(options.UpstreamAddress, bluezDestination)
-		if err != nil {
-			return fmt.Errorf("watch BlueZ owner: %w", err)
+	case options.systemBus():
+		if options.Bluetooth {
+			bluezWatcher, bluezSignals, bluezSender, err = watchBusNameOwner(options.UpstreamAddress, bluezDestination)
+			if err != nil {
+				return fmt.Errorf("watch BlueZ owner: %w", err)
+			}
+			defer bluezWatcher.Close()
 		}
-		defer bluezWatcher.Close()
+		if options.LoginSession != "" {
+			var loginWatcher *dbus.Conn
+			loginWatcher, loginSignals, loginSender, err = watchBusNameOwner(options.UpstreamAddress, loginDestination)
+			switch {
+			case err == nil:
+				defer loginWatcher.Close()
+			case options.Bluetooth:
+				logger.Printf("The login session runs without logind: %v", err)
+				options.LoginSession = ""
+			default:
+				return fmt.Errorf("watch logind owner: %w", err)
+			}
+		}
 	default:
 		portalWatcher, portalSignals, portalSender, err = watchBusNameOwner(options.UpstreamAddress, portalDestination)
 		if err != nil {
@@ -146,13 +167,13 @@ func Serve(ctx context.Context, options Options) error {
 			portalSender = portalDestination
 		}
 	}
-	proxy := &Proxy{options: options, portalSender: portalSender, bluezSender: bluezSender, requests: map[dbus.ObjectPath]context.CancelFunc{}}
+	proxy := &Proxy{options: options, portalSender: portalSender, bluezSender: bluezSender, loginSender: loginSender, requests: map[dbus.ObjectPath]context.CancelFunc{}}
 	serve := proxy.serveConnection
 	proxy.settings = newSettingsView(options, proxy.currentPortalSender)
 	if options.Portals {
 		serve = newPortalBus(proxy).serveConnection
 	}
-	if !options.Bluetooth {
+	if !options.systemBus() {
 		go proxy.settings.follow(ctx, options.HostSettingsAddress)
 	}
 	if portalWatcher != nil {
@@ -160,6 +181,9 @@ func Serve(ctx context.Context, options Options) error {
 	}
 	if bluezWatcher != nil {
 		go proxy.watchBluezOwner(ctx, bluezSignals)
+	}
+	if loginSignals != nil {
+		go proxy.watchLoginOwner(ctx, loginSignals)
 	}
 	done := make(chan struct{})
 	go func() {
@@ -192,8 +216,11 @@ func validateOptions(options Options) error {
 	if !filepath.IsAbs(options.SocketPath) || options.UpstreamAddress == "" && !options.Portals {
 		return errors.New("desktop bus socket and upstream address are required")
 	}
-	if options.Portals && options.Bluetooth {
-		return errors.New("the portal bus cannot carry the Bluetooth proxy")
+	if options.Portals && options.systemBus() {
+		return errors.New("the portal bus cannot carry the system bus proxy")
+	}
+	if options.LoginSession != "" && !ValidLoginSession(options.LoginSession) {
+		return errors.New("login session identifier is invalid")
 	}
 	brokered := options.Notifications && options.Notify == nil || options.OpenURI && options.OpenURIHandler == nil
 	if options.Portals && brokered && (!filepath.IsAbs(options.BrokerSocketPath) || len(options.BrokerToken) < 32) {
@@ -202,8 +229,8 @@ func validateOptions(options Options) error {
 	if err := types.ValidateDBusPolicy(options.Policy); err != nil {
 		return err
 	}
-	if options.Bluetooth && (options.FilePicker || options.NetworkMonitor || options.Policy.Enabled()) {
-		return errors.New("Bluetooth proxy cannot carry session bus permissions")
+	if options.systemBus() && (options.FilePicker || options.NetworkMonitor || options.Policy.Enabled()) {
+		return errors.New("system bus proxy cannot carry session bus permissions")
 	}
 	if options.FilePicker && options.PickFile == nil && (!filepath.IsAbs(options.BrokerSocketPath) || len(options.BrokerToken) < 32) {
 		return errors.New("desktop bus broker credentials are invalid")
@@ -228,7 +255,7 @@ func (p *Proxy) serveConnection(parent context.Context, raw *net.UnixConn) {
 	defer cancel()
 	client := &serializedConn{UnixConn: raw}
 	client.serial.Store(1 << 30)
-	if !p.options.Bluetooth {
+	if !p.options.systemBus() {
 		defer p.settings.attach(client)()
 	}
 	state := &connectionState{bluetoothReplies: map[uint32]string{}, serviceReplies: map[serviceReplyKey]struct{}{}}
@@ -242,7 +269,7 @@ func (p *Proxy) serveConnection(parent context.Context, raw *net.UnixConn) {
 			}
 			message := packet.message
 			state.observeUpstream(message)
-			if !p.options.Bluetooth {
+			if !p.options.systemBus() {
 				p.observePortalOwner(message)
 			}
 			if !p.upstreamMessageAllowed(state, message) {
@@ -368,8 +395,8 @@ func watchBusNameOwner(address, name string) (*dbus.Conn, chan *dbus.Signal, str
 }
 
 func (p *Proxy) intercept(ctx context.Context, client *serializedConn, state *connectionState, message *dbus.Message) bool {
-	if p.options.Bluetooth {
-		return p.interceptBluetooth(client, state, message)
+	if p.options.systemBus() {
+		return p.interceptSystemBus(client, state, message)
 	}
 	if state != nil && (message.Type == dbus.TypeMethodReply || message.Type == dbus.TypeError) {
 		// The answer to a call this proxy let in. Matched by serial and by the
@@ -458,7 +485,7 @@ func (p *Proxy) intercept(ctx context.Context, client *serializedConn, state *co
 	return true
 }
 
-func (p *Proxy) interceptBluetooth(client *serializedConn, state *connectionState, message *dbus.Message) bool {
+func (p *Proxy) interceptSystemBus(client *serializedConn, state *connectionState, message *dbus.Message) bool {
 	if message.Type == dbus.TypeMethodReply || message.Type == dbus.TypeError {
 		replySerial, _ := headerValue[uint32](message, dbus.FieldReplySerial)
 		destination, _ := headerValue[string](message, dbus.FieldDestination)
@@ -483,13 +510,16 @@ func (p *Proxy) interceptBluetooth(client *serializedConn, state *connectionStat
 	interfaceName, _ := headerValue[string](message, dbus.FieldInterface)
 	member, _ := headerValue[string](message, dbus.FieldMember)
 	destination, _ := headerValue[string](message, dbus.FieldDestination)
-	if bluetoothBusCallAllowed(destination, path, interfaceName, member, message.Body, p.currentBluezSender()) {
+	if p.options.Bluetooth && bluetoothBusCallAllowed(destination, path, interfaceName, member, message.Body, p.currentBluezSender()) {
+		return false
+	}
+	if p.options.LoginSession != "" && loginBusCallAllowed(p.options.LoginSession, p.currentLoginSender(), destination, path, interfaceName, member, message.Body) {
 		return false
 	}
 	if destination != "" && destination != "org.freedesktop.DBus" {
 		_ = client.writeSyntheticMessage(methodError(message, "org.freedesktop.DBus.Error.ServiceUnknown", "service is not available in this cpak"))
 	} else {
-		_ = client.writeSyntheticMessage(methodError(message, "org.freedesktop.DBus.Error.AccessDenied", "Bluetooth bus access is not permitted"))
+		_ = client.writeSyntheticMessage(methodError(message, "org.freedesktop.DBus.Error.AccessDenied", "system bus access is not permitted"))
 	}
 	return true
 }
@@ -690,7 +720,7 @@ func (p *Proxy) inboundServiceCallAllowed(state *connectionState, message *dbus.
 }
 
 func (p *Proxy) upstreamMessageAllowed(state *connectionState, message *dbus.Message) bool {
-	if !p.options.Bluetooth {
+	if !p.options.systemBus() {
 		if message.Type == dbus.TypeMethodCall && p.inboundServiceCallAllowed(state, message) {
 			if message.Flags&dbus.FlagNoReplyExpected != 0 {
 				return true
@@ -701,6 +731,9 @@ func (p *Proxy) upstreamMessageAllowed(state *connectionState, message *dbus.Mes
 		return restrictedUpstreamMessage(message, p.options.Policy, p.options.NetworkMonitor, p.currentPortalSender())
 	}
 	sender, _ := headerValue[string](message, dbus.FieldSender)
+	if p.isLoginSender(sender) {
+		return message.Type != dbus.TypeMethodCall
+	}
 	if message.Type == dbus.TypeMethodReply || message.Type == dbus.TypeError {
 		return sender == "org.freedesktop.DBus" || p.isBluezSender(sender)
 	}
@@ -716,7 +749,8 @@ func (p *Proxy) upstreamMessageAllowed(state *connectionState, message *dbus.Mes
 		if member == "NameAcquired" || member == "NameLost" {
 			return true
 		}
-		return member == "NameOwnerChanged" && len(message.Body) == 3 && message.Body[0] == bluezDestination
+		return member == "NameOwnerChanged" && len(message.Body) == 3 &&
+			(p.options.Bluetooth && message.Body[0] == bluezDestination || p.options.LoginSession != "" && message.Body[0] == loginDestination)
 	}
 	if message.Type == dbus.TypeSignal {
 		return true
@@ -814,6 +848,9 @@ func (p *Proxy) currentBluezSender() string {
 }
 
 func (p *Proxy) isBluezSender(sender string) bool {
+	if !p.options.Bluetooth {
+		return false
+	}
 	owner := p.currentBluezSender()
 	if owner != "" && sender == owner {
 		return true

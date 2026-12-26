@@ -225,11 +225,11 @@ func TestBluetoothSignalsRequireALiveBluezOwner(t *testing.T) {
 			dbus.FieldInterface: dbus.MakeVariant("org.freedesktop.DBus.Properties"),
 		},
 	}
-	if !proxy.interceptBluetooth(nil, nil, message) {
+	if !proxy.interceptSystemBus(nil, nil, message) {
 		t.Fatal("a Bluetooth signal became a system bus broadcast without a BlueZ owner")
 	}
 	proxy.bluezSender = ":1.9"
-	if proxy.interceptBluetooth(nil, nil, message) {
+	if proxy.interceptSystemBus(nil, nil, message) {
 		t.Fatal("a Bluetooth signal addressed to the live BlueZ owner was refused")
 	}
 	if destination, ok := headerValue[string](message, dbus.FieldDestination); !ok || destination != ":1.9" {
@@ -248,13 +248,13 @@ func TestBluetoothCallbackRepliesReturnToTheirCaller(t *testing.T) {
 			dbus.FieldDestination: dbus.MakeVariant(":1.10"),
 		},
 	}
-	if !proxy.interceptBluetooth(nil, wrong, message) {
+	if !proxy.interceptSystemBus(nil, wrong, message) {
 		t.Fatal("a BlueZ callback reply was redirected to another system service")
 	}
 	right := &connectionState{bluetoothReplies: map[uint32]string{}}
 	right.allowBluetoothReply(7, ":1.9")
 	message.Headers[dbus.FieldDestination] = dbus.MakeVariant(":1.9")
-	if proxy.interceptBluetooth(nil, right, message) {
+	if proxy.interceptSystemBus(nil, right, message) {
 		t.Fatal("a BlueZ callback reply to its caller was refused")
 	}
 }
@@ -385,7 +385,7 @@ func TestBluezSenderRecoversBeforeTheOwnerWatcher(t *testing.T) {
 	if err = service.BusObject().Call("org.freedesktop.DBus.GetNameOwner", 0, bluezDestination).Store(&owner); err != nil {
 		t.Fatal(err)
 	}
-	proxy := &Proxy{options: Options{UpstreamAddress: "unix:path=" + upstreamPath}}
+	proxy := &Proxy{options: Options{Bluetooth: true, UpstreamAddress: "unix:path=" + upstreamPath}}
 	if !proxy.isBluezSender(owner) {
 		t.Fatal("the live BlueZ owner was refused before the watcher caught up")
 	}

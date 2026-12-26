@@ -747,8 +747,8 @@ session while remaining usable as a normal application package:
     "kind": "desktop",
     "entrypoint": "/usr/bin/singularity-session",
     "override": {
-      "socketWayland": true,
       "deviceDri": true,
+      "deviceInput": true,
       "hostApplications": true,
       "filesystem": [
         {"path": "xdg-documents", "access": "read-write"},
@@ -767,6 +767,11 @@ cpak system setup
 cpak session list github.com/singularityos-lab/singularity-desktop
 cpak session enable github.com/singularityos-lab/singularity-desktop dev.sinty.singularity
 ```
+
+A desktop session gets the screen and the input devices from the seat manager of
+the host. cpak passes on the seatd socket when seatd runs. When the host has
+logind instead, the session can reach logind for its own login session only.
+Neither one is required to install or run applications.
 
 The system authority accepts only session registration and removal. Every
 change passes through Polkit, every field is validated, and the display manager

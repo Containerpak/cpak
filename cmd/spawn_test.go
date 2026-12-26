@@ -98,7 +98,7 @@ func TestBaseSandboxGrantsLimitProcWritesToNestedSandboxes(t *testing.T) {
 
 func TestLoginSessionStateMountsIncludeAvailableSystemdState(t *testing.T) {
 	hostRoot := t.TempDir()
-	for _, path := range []string{"run/systemd/sessions", "run/systemd/users"} {
+	for _, path := range []string{"run/systemd/sessions", "run/systemd/users", "run/udev/data"} {
 		if err := os.MkdirAll(filepath.Join(hostRoot, path), 0755); err != nil {
 			t.Fatal(err)
 		}
@@ -111,6 +111,7 @@ func TestLoginSessionStateMountsIncludeAvailableSystemdState(t *testing.T) {
 	want := []loginSessionStateMount{
 		{source: filepath.Join(hostRoot, "run/systemd/sessions"), target: "/run/systemd/sessions"},
 		{source: filepath.Join(hostRoot, "run/systemd/users"), target: "/run/systemd/users"},
+		{source: filepath.Join(hostRoot, "run/udev/data"), target: "/run/udev/data"},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("login session state mounts: got %+v, want %+v", got, want)

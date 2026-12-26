@@ -73,11 +73,12 @@ type Container struct {
 	// DesktopBusSocketPath is the private session bus socket mounted into the container.
 	DesktopBusSocketPath string `json:"desktop_bus_socket_path"`
 
-	// BluetoothBusProxyPid is the PID of the BlueZ-only system bus proxy.
+	// BluetoothBusProxyPid is the PID of the system bus proxy, which carries
+	// BlueZ, the login session of a desktop, or both.
 	BluetoothBusProxyPid       int    `json:"bluetooth_bus_proxy_pid"`
 	BluetoothBusProxyStartTime uint64 `json:"bluetooth_bus_proxy_start_time"`
 
-	// BluetoothBusSocketPath is the private BlueZ bus mounted into the container.
+	// BluetoothBusSocketPath is the private system bus mounted into the container.
 	BluetoothBusSocketPath string `json:"bluetooth_bus_socket_path"`
 
 	// X11BridgePid is the PID of the per-container X11 display supervisor.

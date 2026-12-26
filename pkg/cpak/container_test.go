@@ -1183,3 +1183,39 @@ func TestContainerEnvironmentDoesNotInheritUnavailableQtDisplay(t *testing.T) {
 		})
 	}
 }
+
+func TestOnlyALoginSessionDrivesItsLogindSession(t *testing.T) {
+	session := types.Container{Instance: sessionInstance("org.example.desktop")}
+	if got := loginSessionOf(session, "c2"); got != "c2" {
+		t.Fatalf("login session: got %q, want c2", got)
+	}
+	if got := loginSessionOf(types.Container{Instance: "default"}, "c2"); got != "" {
+		t.Fatalf("an application was given login session %q", got)
+	}
+	if got := loginSessionOf(session, "../c2"); got != "" {
+		t.Fatalf("an invalid login session was accepted: %q", got)
+	}
+}
+
+func TestLoginSessionEnvironmentNamesNoEmptyDisplay(t *testing.T) {
+	t.Setenv("WAYLAND_DISPLAY", "")
+	t.Setenv("DISPLAY", "")
+	app := types.Application{Config: `{"config":{}}`}
+	container := types.Container{CpakId: "container-id", Instance: sessionInstance("org.example.desktop")}
+	environment, err := containerEnvironment(app, types.Override{}, container)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, value := range []string{"WAYLAND_DISPLAY=", "DISPLAY="} {
+		if slicesContain(environment, value) {
+			t.Fatalf("empty display variable %q reached the login session", value)
+		}
+	}
+}
+
+func TestLoginSessionStartsWithoutASystemBus(t *testing.T) {
+	container := types.Container{Instance: sessionInstance("org.example.desktop")}
+	if !containerBluetoothBusAlive(container, types.Override{}) {
+		t.Fatal("a login session required a system bus")
+	}
+}

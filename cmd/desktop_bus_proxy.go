@@ -26,6 +26,7 @@ type DesktopBusProxyCmd struct {
 	FilePicker       bool   `cli:"file-picker" help:"Enable the native file chooser broker"`
 	NetworkMonitor   bool   `cli:"network-monitor" help:"Expose the desktop portal network monitor"`
 	Bluetooth        bool   `cli:"bluetooth" help:"Expose only BlueZ on a private system bus socket"`
+	LoginSession     string `cli:"login-session" help:"Expose only logind, for this login session, on a private system bus socket"`
 	Policy           string `cli:"policy" help:"Encoded filtered session bus policy"`
 	Portals          bool   `cli:"portals" help:"Serve the whole session bus and answer portals without a host bus"`
 	AppName          string `cli:"app-name" help:"Application name used in notifications"`
@@ -56,7 +57,7 @@ func (c *DesktopBusProxyCmd) Run() error {
 	}
 	upstream := c.UpstreamAddress
 	if upstream == "" && !c.Portals {
-		if c.Bluetooth {
+		if c.Bluetooth || c.LoginSession != "" {
 			upstream = "unix:path=/run/dbus/system_bus_socket"
 		} else {
 			upstream = os.Getenv("DBUS_SESSION_BUS_ADDRESS")
@@ -74,7 +75,7 @@ func (c *DesktopBusProxyCmd) Run() error {
 		}
 	}
 	hostSettings := ""
-	if !c.Bluetooth {
+	if !c.Bluetooth && c.LoginSession == "" {
 		hostSettings = os.Getenv("DBUS_SESSION_BUS_ADDRESS")
 		if !c.Portals {
 			hostSettings = upstream
@@ -90,6 +91,7 @@ func (c *DesktopBusProxyCmd) Run() error {
 		FilePicker:       c.FilePicker,
 		NetworkMonitor:   c.NetworkMonitor,
 		Bluetooth:        c.Bluetooth,
+		LoginSession:     c.LoginSession,
 		Policy:           policy,
 		Portals:          c.Portals,
 		AppName:          c.AppName,

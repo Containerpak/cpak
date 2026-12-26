@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/mirkobrombin/cpak/pkg/desktopbus"
 	"github.com/mirkobrombin/cpak/pkg/filegrant"
 	"github.com/mirkobrombin/cpak/pkg/grantproto"
 	"github.com/mirkobrombin/cpak/pkg/logger"
@@ -319,9 +320,10 @@ func (c *Cpak) prepareContainer(app types.Application, policy launchPolicy, scop
 			return types.Container{}, fmt.Errorf("identify desktop bus proxy: %w", err)
 		}
 	}
-	if bluetoothProxyRequested(override) {
+	loginSession := loginSessionOf(container, os.Getenv("XDG_SESSION_ID"))
+	if bluetoothProxyRequested(override) || loginSession != "" {
 		container.BluetoothBusSocketPath = filepath.Join(container.StatePath, "bt.sock")
-		container.BluetoothBusProxyPid, err = startBluetoothBusProxy(container)
+		container.BluetoothBusProxyPid, err = startSystemBusProxy(container, bluetoothProxyRequested(override), loginSession)
 		if err != nil {
 			cleanupBluetoothBusProxy(container)
 			cleanupDesktopBusProxy(container)
@@ -341,7 +343,7 @@ func (c *Cpak) prepareContainer(app types.Application, policy launchPolicy, scop
 				cleanupSystemBrokerRuntime(container)
 				os.RemoveAll(c.GetInStoreDir("containers", container.CpakId))
 				os.RemoveAll(container.StatePath)
-				return types.Container{}, fmt.Errorf("identify Bluetooth bus proxy: %w", err)
+				return types.Container{}, fmt.Errorf("identify system bus proxy: %w", err)
 			}
 		}
 	}
@@ -453,7 +455,7 @@ func (c *Cpak) lockContainerScope(scope string) (func(), error) {
 }
 
 const containerRuntimePolicyVersion = 9
-const loginSessionRuntimePolicyVersion = 10
+const loginSessionRuntimePolicyVersion = 11
 
 func containerRuntimeVersion(instance string) int {
 	if isSessionInstance(instance) {
@@ -776,6 +778,9 @@ func (c *Cpak) startContainer(container types.Container, app types.Application, 
 	}
 	containerEnv = setEnvironmentValue(containerEnv, "PATH", buildContainerPath(containerEnv))
 	containerEnv = applyRuntimeEnvironment(containerEnv, c.runtimeEnvironment)
+	if isSessionInstance(container.Instance) {
+		containerEnv = withoutEmptyDisplays(containerEnv)
+	}
 	for _, name := range loopbackProxyVariables(append(os.Environ(), containerEnv...), override) {
 		logger.Warnf("%s points to loopback in a private network; a host proxy is not reachable at localhost. Check this setting if the application appears offline", name)
 	}
@@ -1384,7 +1389,23 @@ func containerEnvironment(app types.Application, override types.Override, contai
 	if override.HostFonts && app.Flatpak == nil {
 		envVars = setEnvironmentValue(envVars, "FONTCONFIG_FILE", hostFontConfigTarget)
 	}
+	if isSessionInstance(container.Instance) {
+		envVars = withoutEmptyDisplays(envVars)
+	}
 	return envVars, nil
+}
+
+// withoutEmptyDisplays drops the display variables that name nothing. A
+// compositor takes a variable that is set, even to nothing, for a display to
+// nest in, and a login session has none.
+func withoutEmptyDisplays(environment []string) []string {
+	result := make([]string, 0, len(environment))
+	for _, variable := range environment {
+		if variable != "WAYLAND_DISPLAY=" && variable != "DISPLAY=" {
+			result = append(result, variable)
+		}
+	}
+	return result
 }
 
 const defaultContainerPath = "/usr/local/bin:/usr/local/sbin:/usr/bin:/usr/sbin:/bin:/sbin"
@@ -1744,11 +1765,8 @@ func containerDesktopBusAlive(container types.Container) bool {
 }
 
 func containerBluetoothBusAlive(container types.Container, override types.Override) bool {
-	if !bluetoothProxyRequested(override) {
-		return true
-	}
 	if container.BluetoothBusSocketPath == "" {
-		return false
+		return !bluetoothProxyRequested(override)
 	}
 	return sameRecordedProcess(container.BluetoothBusProxyPid, container.BluetoothBusProxyStartTime) && socketIsLive(container.BluetoothBusSocketPath)
 }
@@ -1861,18 +1879,37 @@ func bluetoothProxyRequested(override types.Override) bool {
 	return override.Bluetooth || override.SocketBluetooth
 }
 
-func startBluetoothBusProxy(container types.Container) (int, error) {
+// loginSessionOf answers the logind session a container may drive: the one the
+// user logged in to, and only for a container that is that login session.
+func loginSessionOf(container types.Container, session string) string {
+	if !isSessionInstance(container.Instance) || !desktopbus.ValidLoginSession(session) {
+		return ""
+	}
+	return session
+}
+
+func startSystemBusProxy(container types.Container, bluetooth bool, loginSession string) (int, error) {
 	if !socketIsLive(hostSystemBusPath()) {
-		logger.Println("Bluetooth is unavailable because the host has no system bus")
+		logger.Println("The host has no system bus: Bluetooth is unavailable and a login session gets its seat from seatd")
 		return 0, nil
 	}
-	arguments := []string{
-		"desktop-bus-proxy",
-		"--bluetooth",
-		"--socket-path", container.BluetoothBusSocketPath,
-		"--upstream-address", "unix:path=" + hostSystemBusPath(),
+	arguments := []string{"desktop-bus-proxy"}
+	if bluetooth {
+		arguments = append(arguments, "--bluetooth")
 	}
-	return startBusProxy(container.LogPath, container.BluetoothBusSocketPath, "Bluetooth bus", arguments)
+	if loginSession != "" {
+		arguments = append(arguments, "--login-session", loginSession)
+	}
+	arguments = append(arguments,
+		"--socket-path", container.BluetoothBusSocketPath,
+		"--upstream-address", "unix:path="+hostSystemBusPath(),
+	)
+	pid, err := startBusProxy(container.LogPath, container.BluetoothBusSocketPath, "system bus", arguments)
+	if err != nil && !bluetooth {
+		logger.Printf("The login session runs without logind: %v", err)
+		return 0, nil
+	}
+	return pid, err
 }
 
 func startBusProxy(logPath, socketPath, name string, arguments []string) (int, error) {
@@ -1928,8 +1965,14 @@ func hostSystemBusPath() string {
 	return "/run/dbus/system_bus_socket"
 }
 
+// seatSocketPath is where seatd hands out a seat, on hosts that run it.
+const seatSocketPath = "/run/seatd.sock"
+
 func privateDesktopLinks(container types.Container) []string {
 	links := []string{}
+	if isSessionInstance(container.Instance) && socketIsLive(seatSocketPath) {
+		links = append(links, seatSocketPath+":"+seatSocketPath)
+	}
 	if container.BluetoothBusSocketPath != "" {
 		links = append(links, container.BluetoothBusSocketPath+":"+hostSystemBusPath())
 	}
