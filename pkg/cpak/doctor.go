@@ -276,11 +276,7 @@ func checkInit() DoctorCheck {
 
 func checkDisplay() DoctorCheck {
 	uid := strconv.Itoa(os.Getuid())
-	wayland := os.Getenv("WAYLAND_DISPLAY")
-	if wayland == "" {
-		wayland = "wayland-0"
-	}
-	waylandPath := filepath.Join("/run/user", uid, wayland)
+	waylandPath := waylandSocketPath(uid)
 	x11 := pathExists("/tmp/.X11-unix") && os.Getenv("DISPLAY") != ""
 	available := pathExists(waylandPath) || x11
 	detail := "no Wayland or X11 display socket detected"

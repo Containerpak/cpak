@@ -5,6 +5,8 @@
 package cpak
 
 import (
+	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -109,5 +111,27 @@ func TestOverlayCheckFailsWhenNeitherMountWorks(t *testing.T) {
 	check := checkOverlay()
 	if check.Available || !strings.Contains(check.Detail, "permission denied") || !strings.Contains(check.Detail, "fuse: device not found") {
 		t.Fatalf("an overlay neither way reads as %+v", check)
+	}
+}
+
+func TestDisplayCheckAcceptsAnAbsoluteWaylandPath(t *testing.T) {
+	runtimeDir := filepath.Join("/run/user", fmt.Sprintf("%d", os.Getuid()))
+	directory, err := os.MkdirTemp(runtimeDir, "cpak-doctor-")
+	if err != nil {
+		t.Skipf("the runtime directory is not writable: %v", err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(directory) })
+	socket := filepath.Join(directory, "wayland-0")
+	listener, err := net.Listen("unix", socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = listener.Close() })
+	t.Setenv("DISPLAY", "")
+	t.Setenv("WAYLAND_DISPLAY", socket)
+
+	check := checkDisplay()
+	if !check.Available || check.Detail != "Wayland socket "+socket {
+		t.Fatalf("display check: %+v", check)
 	}
 }
