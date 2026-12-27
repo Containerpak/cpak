@@ -82,6 +82,9 @@ type broker struct {
 	fullscreen   bool
 	maximized    bool
 	randr        bool
+	rootSize     [2]uint16
+	rootChanges  [][2]uint16
+	hostSized    bool
 	clipboard    *clipboardBridge
 	events       chan endpointEvent
 }
@@ -314,8 +317,9 @@ func (b *broker) handleEvent(received endpointEvent) {
 		b.fitWindow(event.Window)
 		b.focusWindow(event.Window)
 	case xproto.ConfigureNotifyEvent:
-		if event.Window == b.nested.root && b.primary != 0 {
-			b.fitWindow(b.primary)
+		if event.Window == b.nested.root {
+			b.rootResized(event.Width, event.Height)
+			b.fitWindows(b.applicationWindows())
 		}
 	}
 }
@@ -335,7 +339,7 @@ func (b *broker) tick() bool {
 		b.closeAt = time.Time{}
 		if len(windows) > 0 {
 			b.primary = windows[0]
-			b.fitWindow(b.primary)
+			b.fitWindows(windows)
 			b.syncHostWindow()
 		}
 	} else if b.options.TrayActive != nil && b.options.TrayActive() {
@@ -465,6 +469,29 @@ func (b *broker) isApplicationWindow(window xproto.Window) bool {
 		}
 	}
 	return false
+}
+
+// rootResized separates the sizes requested here from the ones chosen by the host.
+func (b *broker) rootResized(width, height uint16) {
+	// One change can be announced more than once.
+	if b.rootSize == [2]uint16{width, height} {
+		return
+	}
+	b.rootSize = [2]uint16{width, height}
+	for index, size := range b.rootChanges {
+		if size == [2]uint16{width, height} {
+			b.rootChanges = b.rootChanges[index+1:]
+			return
+		}
+	}
+	b.rootChanges = nil
+	b.hostSized = true
+}
+
+func (b *broker) fitWindows(windows []xproto.Window) {
+	for _, window := range windows {
+		b.fitWindow(window)
+	}
 }
 
 func (b *broker) fitWindow(window xproto.Window) {
@@ -616,7 +643,8 @@ func (b *broker) resizeRootForWindow(window xproto.Window) {
 }
 
 func (b *broker) resizeRoot(width, height uint16) {
-	if !b.randr || width < 32 || height < 32 {
+	// Applications often ask for their previous size again after the host picks another one.
+	if !b.randr || b.hostSized || width < 32 || height < 32 {
 		return
 	}
 	geometry, err := xproto.GetGeometry(b.nested.connection, xproto.Drawable(b.nested.root)).Reply()
@@ -645,6 +673,7 @@ func (b *broker) resizeRoot(width, height uint16) {
 				max(uint32(width)*254/960, 1), max(uint32(height)*254/960, 1)).Check() != nil {
 				return
 			}
+			b.rootChanges = append(b.rootChanges, [2]uint16{width, height})
 		}
 		reply, err := randr.SetCrtcConfig(
 			b.nested.connection,
@@ -661,6 +690,7 @@ func (b *broker) resizeRoot(width, height uint16) {
 			return
 		}
 		if width != mode.Width || height != mode.Height {
+			b.rootChanges = append(b.rootChanges, [2]uint16{mode.Width, mode.Height})
 			_ = randr.SetScreenSizeChecked(b.nested.connection, b.nested.root,
 				mode.Width, mode.Height, mmWidth, mmHeight).Check()
 		}

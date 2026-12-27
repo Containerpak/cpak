@@ -157,7 +157,25 @@ jobs:
       - name: Install X11 test servers
         run: |
           sudo apt-get update
-          sudo apt-get install -y openbox x11-utils xdotool xserver-xephyr xvfb
+          sudo apt-get install -y openbox weston x11-utils xdotool xserver-xephyr xvfb xwayland
+
+      - name: Test the window sizes on a nested Xwayland
+        run: |
+          export XDG_RUNTIME_DIR="$(mktemp -d)"
+          weston --backend=headless-backend.so --socket=cpak-test --idle-time=0 >/tmp/cpak-weston.log 2>&1 &
+          weston_pid=$!
+          trap 'kill "${xwayland_pid:-}" "${weston_pid}" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 50); do
+            [ -S "${XDG_RUNTIME_DIR}/cpak-test" ] && break
+            sleep 0.1
+          done
+          WAYLAND_DISPLAY=cpak-test Xwayland :91 -ac -noreset >/tmp/cpak-xwayland.log 2>&1 &
+          xwayland_pid=$!
+          for attempt in $(seq 1 50); do
+            DISPLAY=:91 xprop -root >/dev/null 2>&1 && break
+            sleep 0.1
+          done
+          CPAK_TEST_RANDR_DISPLAY=:91 go test -race ./pkg/x11bridge -run 'TestWindowsFollowTheHostSize|TestResizeRootShrinksAfterGrowing' -count=1 -v
 
       - name: Test the isolated X11 desktop
         run: |
