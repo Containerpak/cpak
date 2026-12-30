@@ -105,3 +105,21 @@ func TestAliasesRejectCorruptStorage(t *testing.T) {
 		t.Fatalf("corrupt storage error: %v", err)
 	}
 }
+
+func TestResolveOriginAcceptsInstalledApplicationNames(t *testing.T) {
+	c := newAliasTestCpak(t)
+	addAliasTestApplication(t, c, "flatpak/flathub/com.example.recorder")
+	for _, name := range []string{"com.example.recorder", "com.example.Recorder"} {
+		origin, err := c.ResolveOrigin(name)
+		if err != nil || origin != "flatpak/flathub/com.example.recorder" {
+			t.Fatalf("%s resolved to %q: %v", name, origin, err)
+		}
+	}
+	if _, err := c.ResolveOrigin("com.example.missing"); err == nil || !strings.Contains(err.Error(), "invalid origin") {
+		t.Fatalf("missing name error: %v", err)
+	}
+	addAliasTestApplication(t, c, "github.com/example/com.example.recorder")
+	if _, err := c.ResolveOrigin("com.example.recorder"); err == nil || !strings.Contains(err.Error(), "more than one") {
+		t.Fatalf("ambiguous name error: %v", err)
+	}
+}

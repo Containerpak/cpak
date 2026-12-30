@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -110,9 +111,52 @@ func (c *Cpak) resolveOrigin(value string) (string, string, error) {
 	}
 	origin, err := normalizeAliasOrigin(value)
 	if err != nil {
-		return "", "", err
+		installed, nameErr := c.installedOriginByName(value)
+		if nameErr != nil {
+			return "", "", nameErr
+		}
+		if installed == "" {
+			return "", "", err
+		}
+		return installed, "", nil
 	}
 	return origin, "", nil
+}
+
+// installedOriginByName returns the origin of the installed application that
+// has the given name, or an empty string when there is none.
+func (c *Cpak) installedOriginByName(value string) (string, error) {
+	name := strings.TrimSpace(value)
+	if name == "" || strings.Contains(name, "/") {
+		return "", nil
+	}
+	store, err := NewStore(c.Options.StorePath)
+	if err != nil {
+		return "", err
+	}
+	defer store.Close()
+	applications, err := store.GetApplications()
+	if err != nil {
+		return "", err
+	}
+	origins := []string{}
+	for _, application := range applications {
+		last := application.Origin[strings.LastIndex(application.Origin, "/")+1:]
+		if !strings.EqualFold(application.Name, name) && !strings.EqualFold(last, name) {
+			continue
+		}
+		if !slices.Contains(origins, application.Origin) {
+			origins = append(origins, application.Origin)
+		}
+	}
+	if len(origins) == 0 {
+		return "", nil
+	}
+	if len(origins) > 1 {
+		sort.Strings(origins)
+		return "", fmt.Errorf("%q is the name of more than one application, use one of: %s", name, strings.Join(origins, ", "))
+	}
+	return origins[0], nil
 }
 
 func (c *Cpak) requireInstalledOrigin(origin, alias string) error {
