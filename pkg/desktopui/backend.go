@@ -22,6 +22,7 @@ const (
 	BackendGTK     Backend = "gtk"
 	BackendKDE     Backend = "kde"
 	BackendQt      Backend = "qt"
+	BackendSinty   Backend = "sinty"
 	BackendGNOME   Backend = "gnome"
 )
 
@@ -69,12 +70,15 @@ func SelectBackend(preferred Backend) Backend {
 		return BackendBuiltin
 	case BackendGNOME:
 		return firstAvailable(BackendAdwaita, BackendBuiltin)
-	case BackendAdwaita, BackendGTK, BackendKDE, BackendQt:
+	case BackendAdwaita, BackendGTK, BackendKDE, BackendQt, BackendSinty:
 		return firstAvailable(preferred, BackendBuiltin)
 	case BackendAuto:
 		desktop := strings.ToLower(os.Getenv("XDG_CURRENT_DESKTOP"))
 		if strings.Contains(desktop, "kde") || strings.Contains(desktop, "plasma") {
 			return firstAvailable(BackendKDE, BackendQt, BackendBuiltin)
+		}
+		if strings.Contains(desktop, "singularity") {
+			return firstAvailable(BackendSinty, BackendBuiltin)
 		}
 		if strings.Contains(desktop, "gnome") {
 			return firstAvailable(BackendAdwaita, BackendBuiltin)
@@ -100,7 +104,7 @@ func Install(backend Backend, name, description, origin string, permissions []st
 	}
 	var err error
 	switch backend {
-	case BackendAdwaita, BackendGTK, BackendKDE, BackendQt:
+	case BackendAdwaita, BackendGTK, BackendKDE, BackendQt, BackendSinty:
 		body := description + "\n\n" + origin
 		if len(permissions) > 0 {
 			body += "\n\nPermissions requested:\n" + strings.Join(permissions, "\n")

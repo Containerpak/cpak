@@ -29,7 +29,7 @@ func Update(backend Backend, request UpdateRequest, action func(func(string)) er
 	wrapper := func(progress func(string)) error {
 		return action(progress)
 	}
-	if backend == BackendAdwaita || backend == BackendGTK || backend == BackendKDE || backend == BackendQt {
+	if backend == BackendAdwaita || backend == BackendGTK || backend == BackendKDE || backend == BackendQt || backend == BackendSinty {
 		acceptLabel := "Update"
 		cancelLabel := "Later"
 		recommended := true

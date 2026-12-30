@@ -43,7 +43,7 @@ func Progress(backend Backend, request ProgressRequest, action func(func(Progres
 	}
 
 	switch backend {
-	case BackendAdwaita, BackendGTK, BackendKDE, BackendQt:
+	case BackendAdwaita, BackendGTK, BackendKDE, BackendQt, BackendSinty:
 		handled, err := runAdapterProgress(backend, request, updates, done)
 		if handled {
 			return err

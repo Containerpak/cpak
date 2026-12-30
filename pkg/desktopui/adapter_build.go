@@ -4,7 +4,7 @@
  */
 package desktopui
 
-var builtAdapters = map[Backend]bool{}
+var builtAdapters = map[Backend]bool{BackendSinty: true}
 
 func registerBuiltAdapter(backends ...Backend) {
 	for _, backend := range backends {

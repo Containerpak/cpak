@@ -86,8 +86,11 @@ selected adapter binaries before invoking `go build` with those tags. A package
 that invokes Go directly can use the same tags and install its matching
 `cpak-ui-*` executables below `/usr/libexec/cpak/ui` instead of embedding them.
 
-At runtime, `CPAK_UI_ADAPTER` selects `auto`, `builtin`, `adwaita`, `gtk`, `kde`
-or `qt`. A persistent system or user choice uses the same value in `cpak.json`:
+Sinty Desktop brings its own `cpak-ui-sinty` in that directory. It is never
+embedded, and every build uses it when the session is a Sinty Desktop one.
+
+At runtime, `CPAK_UI_ADAPTER` selects `auto`, `builtin`, `adwaita`, `gtk`, `kde`,
+`qt` or `sinty`. A persistent system or user choice uses the same value in `cpak.json`:
 
 ```json
 {
