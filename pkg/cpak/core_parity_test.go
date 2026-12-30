@@ -149,7 +149,7 @@ func TestLearnCoreDesktopRewritesMatchRuntime(t *testing.T) {
 		}
 	}
 
-	legacy := "Exec=cpak run " + origin + " @/usr/bin/example -- --open @@cpak:file-grant:start@@ %U @@cpak:file-grant:end@@\nTryExec=cpak\n"
+	legacy := "Exec=cpak run " + origin + " @/usr/bin/example -- --open @@cpak:file-grant:start@@ %U @@cpak:file-grant:end@@\nTryExec=cpak\nDBusActivatable=true\n"
 	if got, want := core.RepairDesktopLauncher(legacy, launcher), repairDesktopLauncher(legacy, launcher); got != want {
 		t.Fatalf("desktop repair differs:\n runtime: %s\nLearn core: %s", want, got)
 	}

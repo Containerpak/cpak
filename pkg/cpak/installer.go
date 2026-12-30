@@ -694,6 +694,8 @@ func (c *Cpak) writeDesktopExport(entries map[string]fvsViewEntry, app types.App
 			lines[index] = rewriteDesktopExec(launcher, app.Origin, value)
 		case "TryExec":
 			lines[index] = "TryExec=" + launcher
+		case "DBusActivatable":
+			lines[index] = "DBusActivatable=false"
 		case "Icon":
 			if iconName != "" {
 				lines[index] = "Icon=" + iconName

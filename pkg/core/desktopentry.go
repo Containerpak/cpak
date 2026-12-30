@@ -149,10 +149,12 @@ func SetDesktopEntryValue(content, key, value string) string {
 // RewriteDesktopEntry answers the entry cpak exports for an installed
 // application.
 //
-// Three keys decide where a menu click ends up. Exec becomes a cpak run of the
+// Four keys decide where a menu click ends up. Exec becomes a cpak run of the
 // published command, TryExec becomes cpak itself so a launcher testing for the
 // program finds the one that exists, and Icon becomes the icon that was
-// extracted from the image. Everything else the publisher wrote is left exactly
+// extracted from the image. DBusActivatable becomes false, because the service of
+// the application stays inside the package and a launcher that called it on the
+// session bus would start nothing. Everything else the publisher wrote is left exactly
 // as it was, including keys cpak has no opinion about.
 func RewriteDesktopEntry(content string, export DesktopExport) string {
 	lines := strings.Split(content, "\n")
@@ -166,6 +168,8 @@ func RewriteDesktopEntry(content string, export DesktopExport) string {
 			lines[index] = RewriteDesktopExec(export.Launcher, export.Origin, value)
 		case "TryExec":
 			lines[index] = "TryExec=" + export.Launcher
+		case "DBusActivatable":
+			lines[index] = "DBusActivatable=false"
 		case "Icon":
 			if export.Icon != "" {
 				lines[index] = "Icon=" + export.Icon
@@ -326,6 +330,9 @@ func RepairDesktopLauncher(content, launcher string) string {
 		}
 		if ok && key == "TryExec" {
 			lines[i] = "TryExec=" + launcher
+		}
+		if ok && key == "DBusActivatable" {
+			lines[i] = "DBusActivatable=false"
 		}
 		prefix := "Exec=" + DesktopExecArgument(launcher) + " run "
 		if strings.HasPrefix(lines[i], prefix) && !strings.HasPrefix(lines[i], prefix+"--desktop-launch ") {

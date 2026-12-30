@@ -134,6 +134,9 @@ func repairDesktopLauncher(content, launcher string) string {
 		if ok && key == "TryExec" {
 			lines[i] = "TryExec=" + launcher
 		}
+		if ok && key == "DBusActivatable" {
+			lines[i] = "DBusActivatable=false"
+		}
 		prefix := "Exec=" + desktopExecArgument(launcher) + " run "
 		if strings.HasPrefix(lines[i], prefix) && !strings.HasPrefix(lines[i], prefix+"--desktop-launch ") {
 			lines[i] = prefix + "--desktop-launch " + strings.TrimPrefix(lines[i], prefix)

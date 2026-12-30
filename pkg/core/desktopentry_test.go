@@ -83,3 +83,14 @@ func TestTheExportNameIsASinglePathElement(t *testing.T) {
 		t.Fatalf("export name %q lost the entry it was made from", name)
 	}
 }
+
+func TestAnExportedEntryIsNotActivatedOnTheBus(t *testing.T) {
+	entry := "[Desktop Entry]\nName=Demo\nExec=demo %U\nDBusActivatable=true\n"
+	written := RewriteDesktopEntry(entry, DesktopExport{Launcher: "/usr/bin/cpak", Origin: "example.org/demo"})
+	repaired := RepairDesktopLauncher(entry, "/usr/bin/cpak")
+	for _, content := range []string{written, repaired} {
+		if strings.Contains(content, "DBusActivatable=true") || !strings.Contains(content, "DBusActivatable=false") {
+			t.Fatalf("the entry still asks for activation: %q", content)
+		}
+	}
+}
